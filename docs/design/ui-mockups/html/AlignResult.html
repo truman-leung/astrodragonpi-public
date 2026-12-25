@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ADP Align result</title>
+
+</head>
+<body>
+
+
+<style>
+body{margin:0;background:#000}
+.app{font-family:-apple-system,"SF Pro Text",system-ui,sans-serif;color:#ff5a4f;-webkit-font-smoothing:antialiased}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-variant-numeric:tabular-nums}
+.strip{display:flex;gap:6px;padding:8px 16px;border-bottom:1px solid #3d0c10}
+.chip{display:flex;align-items:center;gap:5px;height:30px;padding:0 9px;border:1px solid #4a1015;border-radius:15px;font:600 13px/1 ui-monospace,"SF Mono",Menlo,monospace;color:#ff5a4f;white-space:nowrap}
+.chip svg{width:15px;height:15px}
+.chip.warn{border-color:#ee2a22;border-style:dashed}
+.card{background:#120304;border:1px solid #3d0c10;border-radius:14px;padding:14px}
+.lbl{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#ee2a22;font-weight:600}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:54px;border-radius:14px;border:0;background:#ff5a4f;color:#000;font:700 17px/1 -apple-system,system-ui,sans-serif;text-decoration:none;box-sizing:border-box}
+.btn2{display:flex;align-items:center;justify-content:center;gap:8px;height:48px;padding:0 16px;border-radius:12px;border:1.5px solid #ff5a4f;background:transparent;color:#ff5a4f;font:600 16px/1 -apple-system,system-ui,sans-serif}
+.move{display:flex;align-items:center;gap:12px}
+.move .ico{display:flex;align-items:center;justify-content:center;flex:0 0 44px;height:44px;border-radius:12px;background:#1f0709}
+.tabs{position:absolute;left:0;right:0;bottom:0;height:84px;box-sizing:border-box;padding-bottom:30px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid #3d0c10;background:#000}
+.tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:#ee2a22;text-decoration:none;font-size:11px;font-weight:600;border-top:3px solid transparent}
+.tab.on{color:#ff5a4f;border-top-color:#ff5a4f}
+.tab svg{width:24px;height:24px}
+svg.i{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+a{color:#ff5a4f}a:hover{color:#ff8a80}
+</style>
+
+<div class="app" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #000; padding-top: 50px; box-sizing: border-box">
+  <header class="strip" aria-label="Status">
+    <div class="chip"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10l4 4 8-8"></path></svg>Clock</div>
+    <div class="chip warn"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 3a2 2 0 014 0v8.5a4 4 0 11-4 0z"></path></svg>75.6°</div>
+    <div class="chip"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="5" width="16" height="10" rx="2"></rect><path d="M6 11h.01"></path></svg>450 GB</div>
+    <div class="chip"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="11" r="6"></circle><path d="M10 8v3l2 1M8 2h4"></path></svg>43:05</div>
+  </header>
+
+  <main style="padding: 10px 16px; display: flex; flex-direction: column; gap: 10px">
+    <div style="display: flex; align-items: center; gap: 4px">
+      <a href="AlignRunning.html" aria-label="Back to Align" style="display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-left: -12px">
+        <svg class="i" viewBox="0 0 20 20" aria-hidden="true" style="width: 22px; height: 22px"><path d="M12 5l-5 5 5 5"></path></svg>
+      </a>
+      <h1 style="margin: 0; font-size: 24px; font-weight: 800">Cycle 3 result</h1>
+      <span class="mono" style="margin-left: auto; font-size: 13px; color: #ee2a22">north-1</span>
+    </div>
+
+    <section class="card" style="display: flex; align-items: flex-end; justify-content: space-between; padding: 14px">
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <span class="lbl">Pole error</span>
+        <span class="mono" style="font-size: 56px; font-weight: 700; line-height: 1">0.82°</span>
+        <span style="font-size: 13px; color: #ee2a22">target under 0.5°</span>
+      </div>
+      <svg viewBox="0 0 96 60" width="96" height="60" role="img" aria-label="Pole error by cycle: 3.10, 1.42, 0.82 degrees">
+        <line x1="0" y1="50" x2="96" y2="50" stroke="#6b161c" stroke-width="1" stroke-dasharray="3 3"></line>
+        <rect x="6" y="10" width="20" height="48" rx="3" fill="#4a1015"></rect>
+        <rect x="38" y="36" width="20" height="22" rx="3" fill="#6b161c"></rect>
+        <rect x="70" y="45" width="20" height="13" rx="3" fill="#ff5a4f"></rect>
+      </svg>
+    </section>
+
+    <section class="card" style="display: flex; flex-direction: column; gap: 12px; border-color: #ff5a4f">
+      <span class="lbl">Make this one move</span>
+      <div class="move">
+        <span class="ico"><svg class="i" viewBox="0 0 20 20" aria-hidden="true" style="width: 24px; height: 24px"><path d="M10 16V4M5 9l5-5 5 5"></path></svg></span>
+        <div style="flex: 1; display: flex; flex-direction: column; gap: 2px">
+          <span style="font-size: 17px; font-weight: 700">RAISE the north end</span>
+          <span class="mono" style="font-size: 12px; color: #ee2a22">tilt up 0.38°</span>
+        </div>
+        <span class="mono" style="font-size: 30px; font-weight: 700">3 mm</span>
+      </div>
+      <div class="move">
+        <span class="ico"><svg class="i" viewBox="0 0 20 20" aria-hidden="true" style="width: 24px; height: 24px"><path d="M15 5a7 7 0 10 1.8 6"></path><path d="M16 2v4h-4"></path></svg></span>
+        <div style="flex: 1; display: flex; flex-direction: column; gap: 2px">
+          <span style="font-size: 17px; font-weight: 700">Swing north end EAST</span>
+          <span class="mono" style="font-size: 12px; color: #ee2a22">clockwise from above · 0.73°</span>
+        </div>
+        <span class="mono" style="font-size: 30px; font-weight: 700">5 mm</span>
+      </div>
+    </section>
+
+    <details class="card" style="padding: 10px 14px">
+      <summary style="font-size: 14px; font-weight: 600; min-height: 28px; display: flex; align-items: center">Toolkit advice, verbatim</summary>
+      <p class="mono" style="margin: 8px 0 0; font-size: 11.5px; line-height: 1.45; color: #ff5a4f">altitude: axis is too low by 0.38 deg: RAISE the north end by 3 mm; azimuth: axis points 0.73 deg west of the pole: swing the north end of the base EAST by 5 mm about the south pivot (turn the base clockwise as seen from above)</p>
+    </details>
+
+    <a class="btn" href="AlignRunning.html">I moved the base · measure again</a>
+    <button class="btn2" style="width: 100%">Done for now</button>
+    <span class="mono" style="font-size: 11px; color: #ee2a22; text-align: center">validation/2026-11-08_slew_north-1/latest.json</span>
+  </main>
+
+  <nav class="tabs" aria-label="Sections">
+    <a class="tab" href="Main.html"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M15 12.5A6.5 6.5 0 017.5 5a6.5 6.5 0 107.5 7.5z"></path></svg>Tonight</a>
+    <a class="tab on" href="AlignRunning.html" aria-current="page"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"></circle><path d="M13 7l-2 4-4 2 2-4z"></path></svg>Align</a>
+    <a class="tab" href="Focus.html"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3"></circle><path d="M3 7V4a1 1 0 011-1h3M13 3h3a1 1 0 011 1v3M17 13v3a1 1 0 01-1 1h-3M7 17H4a1 1 0 01-1-1v-3"></path></svg>Focus</a>
+    <a class="tab" href="ImageRunning.html"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2"></rect><path d="M3 13l4-4 4 4 2-2 4 4"></path></svg>Image</a>
+    <a class="tab" href="Monitor.html"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="5" cy="10" r="1"></circle><circle cx="10" cy="10" r="1"></circle><circle cx="15" cy="10" r="1"></circle></svg>More</a>
+  </nav>
+</div>
+
+
+</body>
+</html>

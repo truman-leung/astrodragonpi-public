@@ -1,0 +1,47 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Bungee preload test</title>
+<style>body{font-family:-apple-system,sans-serif;max-width:760px;margin:30px auto;padding:0 16px;line-height:1.5;color:#222}h2{margin-top:28px}li{margin:4px 0}</style></head>
+<body>
+<h1>Bungee preload test</h1>
+<p>The bungee keeps the gears loaded on one side, so the deck can't float in the slack.</p>
+<p><b>The idea:</b> the gearbox has a little free play (backlash) between its teeth. Normally the scope's weight pushes the deck one way and keeps the teeth pressed together. Mid-travel the weight sits right over the turning axis, so that push drops to about zero, and the deck can drift inside the free play. That would explain the stall-then-catch-up jumps clustered 30–50 minutes into the 2026-10-18 run (an inference, not proven). A bungee adds a steady pull in one direction across the whole travel.</p>
+
+<svg viewBox="0 0 620 300" width="620" xmlns="http://www.w3.org/2000/svg" font-family="sans-serif" font-size="14">
+  <text x="20" y="24" fill="#666">Looking north at the platform (schematic)</text>
+  <rect x="80" y="230" width="460" height="22" fill="#f2f2f2" stroke="#222" stroke-width="2"/>
+  <text x="250" y="270" fill="#222">bottom board (fixed)</text>
+  <g transform="rotate(-6 310 200)"><rect x="110" y="180" width="400" height="18" fill="#eaf2fb" stroke="#2471a3" stroke-width="3"/></g>
+  <text x="235" y="168" fill="#2471a3">moving deck (top board)</text>
+  <circle cx="497" cy="167" r="6" fill="#222"/><text x="430" y="150" fill="#222">hook on deck edge</text>
+  <circle cx="600" cy="240" r="6" fill="#222"/><text x="520" y="290" fill="#222">anchor, far away</text>
+  <path d="M 497 167 L 600 240" stroke="#1e8449" stroke-width="3" stroke-dasharray="7 4"/>
+  <text x="545" y="195" fill="#1e8449">bungee</text>
+  <path d="M 200 120 A 140 140 0 0 1 420 120" fill="none" stroke="#666" stroke-width="2"/>
+  <polygon points="420,120 407,112 411,127" fill="#666"/>
+  <text x="210" y="105" fill="#666">deck moves this way while tracking</text>
+  <text x="20" y="60" fill="#b9770e">Bungee pulls the deck back toward the start (the rewind direction),</text>
+  <text x="20" y="78" fill="#b9770e">so the drive always pushes against a steady load.</text>
+</svg>
+
+<h2>Setting it up</h2>
+<ol>
+<li><b>Find the rewind direction:</b> the way the deck moves when you rewind to the start mark. The bungee pulls the deck that way, against the tracking motion.</li>
+<li><b>Hook on the deck:</b> a screw eye or zip-tie point on the moving deck's edge, on the side the deck moves toward while tracking. Attach to the deck, not the telescope.</li>
+<li><b>Anchor:</b> on the bottom board or something fixed, on the rewind side, as far away as practical (0.5–1 m). The deck edge only moves a few cm over the whole travel, so a long, stretched bungee pulls almost equally at the start and the end.</li>
+<li><b>Strength, start light:</b> with the motor powered (holding) and the deck mid-travel, gently rock the deck by hand. You may feel a tiny click of free play. Tighten the bungee just until that click is gone. More only works the motor harder.</li>
+</ol>
+
+<h2>Checks</h2>
+<ul>
+<li>The speed must stay about 1.00×. If a run reads noticeably slower, the motor is skipping steps and the bungee is too strong; back it off.</li>
+<li>Watch for the roller slipping on the strip.</li>
+<li>Keep it clear of the strip, roller and feet. Avoid hooks that could fling loose if it snaps.</li>
+</ul>
+
+<h2>The test</h2>
+<p>Do one full track run with the bungee, same settings as 2026-10-18 (1 s, gain 260, 1 frame per second), stopping a few mm short of the 130 mm mark.</p>
+<ul>
+<li><b>The 30–50 min jump cluster gone</b> (it was 33 of 52 jumps): it was backlash. Keep the bungee permanently; guiding gets much cleaner.</li>
+<li><b>Jumps unchanged:</b> it's the strip/sector contact. Inspect and clean the strip around the C mark, then consider a strip change.</li>
+</ul>
+</body></html>

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="theme-color" content="#000000">
+  <meta name="color-scheme" content="dark">
+  <!-- Black from the very first paint (before app.css) and on the iOS launch screen: no white flash. -->
+  <style>html,body{background:#000}</style>
+  <link rel="apple-touch-startup-image" href="/startup-1206x2622.png"
+        media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+  <meta name="description" content="AstroDragonPi field control">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/app.css">
+  <title>AstroDragonPi</title>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="app-frame">
+    <header class="status-strip" aria-label="System status">
+      <div class="chip" id="clock-chip" title="Pi clock"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path class="clock-good" d="M4 10l4 4 8-8"></path><path class="clock-bad" d="M10 3l8 14H2z"></path><path class="clock-bad" d="M10 8v3.5M10 14.5v.3"></path></svg><span class="chip-clock"><span class="clock-time" id="clock-time">--:--</span><span class="clock-day" id="clock-day">—</span></span></div>
+      <div class="chip" id="cpu-chip"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 3a2 2 0 014 0v8.5a4 4 0 11-4 0z"></path></svg><span>--.-°</span></div>
+      <div class="chip" id="storage-chip"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="5" width="16" height="10" rx="2"></rect><path d="M6 11h.01"></path></svg><span>-- GB</span></div>
+      <div class="chip off" id="travel-chip"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="11" r="6"></circle><path d="M10 8v3l2 1M8 2h4"></path></svg><span>--:--</span></div>
+    </header>
+    <div id="alert-banner" class="alert-banner" role="status" hidden></div>
+    <div id="network-banner" class="network-banner" role="alert" hidden>Not on the AstroDragonPi Wi-Fi? The API cannot be reached.</div>
+    <main id="screen" class="screen" tabindex="-1" aria-live="polite"></main>
+    <button id="stop-button" class="stop-button" type="button" aria-label="Stop all motion" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="4" width="12" height="12" rx="1.5"></rect></svg><span>STOP</span></button>
+    <nav class="tabs" aria-label="Sections">
+      <button class="tab" type="button" data-tab="tonight"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M15 12.5A6.5 6.5 0 017.5 5a6.5 6.5 0 107.5 7.5z"></path></svg>Tonight</button>
+      <button class="tab" type="button" data-tab="align-slew"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"></circle><path d="M13 7l-2 4-4 2 2-4z"></path></svg>Align</button>
+      <button class="tab" type="button" data-tab="focus"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3"></circle><path d="M3 7V4a1 1 0 011-1h3M13 3h3a1 1 0 011 1v3M17 13v3a1 1 0 01-1 1h-3M7 17H4a1 1 0 01-1-1v-3"></path></svg>Focus</button>
+      <button class="tab" type="button" data-tab="image-running"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2"></rect><path d="M3 13l4-4 4 4 2-2 4 4"></path></svg>Image</button>
+      <button class="tab" type="button" data-tab="monitor"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="5" cy="10" r="1"></circle><circle cx="10" cy="10" r="1"></circle><circle cx="15" cy="10" r="1"></circle></svg>More</button>
+    </nav>
+  </div>
+  <dialog id="confirm-dialog" class="confirm-dialog">
+    <form method="dialog" class="confirm-card">
+      <h2 id="confirm-title">Confirm</h2>
+      <p id="confirm-message"></p>
+      <div class="confirm-actions"><button class="btn2" value="cancel">Cancel</button><button id="confirm-accept" class="btn" value="confirm">Continue</button></div>
+    </form>
+  </dialog>
+  <div class="overlay-backdrop" aria-hidden="true"></div>
+  <dialog id="sheet-dialog" class="confirm-dialog sheet-dialog" aria-label="Target">
+    <div id="sheet-body" class="confirm-card stack"></div>
+  </dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

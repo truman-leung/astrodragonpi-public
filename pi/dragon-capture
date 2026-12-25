@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Headless burst capture through INDI into the AstroDMx folder layout, so dragon-slew / dragon-watch /
+# dragon-align run without AstroDMx. Writes <root>/<YYYY-MM-DD>/<object>/<HHhMMmSSs>/ bursts.
+# Test-only env overrides: ADP_CAPTURE_SCRIPT (burst_capture.py source, default the installed path),
+# ADP_CAPTURE_ROOT (capture root override), ADP_SSD_ROOT (SSD mount point) and ADP_BUFFER (SD-card
+# buffer root).
+set -euo pipefail
+
+ANALYSIS=${ADP_ANALYSIS:-/home/astronaut/astrodragonpi-toolkit/current/stars/2026-10-06/analysis}
+TEMPLATE=${ADP_CAPTURE_SCRIPT:-/usr/local/share/astrodragonpi/burst_capture.py}
+SSD_ROOT=${ADP_SSD_ROOT:-/Volumes/DragonSSD}
+BUFFER_ROOT=${ADP_BUFFER:-$HOME/adp-buffer/Astrophotography}
+UV=$(command -v uv || echo /home/astronaut/.local/bin/uv)
+
+usage() {
+    echo "usage: dragon-capture <object> [--exposure 1] [--gain 260] [--offset 10] [--frames 3]" >&2
+    echo "       [--interval 15] [--bursts 0] [--camera \"SVBONY CCD SV705C\"] [--driver indi_svbony_ccd]" >&2
+    echo "       [--host localhost] [--port 7624] [--no-start-indi] [--json]" >&2
+    echo "  --bursts 0 = until Ctrl-C. Presets: dragon-slew = defaults; dragon-watch = --interval 240;" >&2
+    echo "  dragon-align = --frames 5 --bursts 2 --interval 300" >&2
+    exit 2
+}
+
+# Pick the capture root: ADP_CAPTURE_ROOT wins; otherwise the SSD's Astrophotography tree when the
+# DragonSSD is an exfat mount with a writable tree; otherwise the SD-card buffer, said on stderr.
+choose_capture_root() {
+    if [[ -n ${ADP_CAPTURE_ROOT:-} ]]; then
+        CAPTURE_ROOT=$ADP_CAPTURE_ROOT
+        return 0
+    fi
+    # A plain ls on the automount point attaches the SSD when it is plugged in.
+    ls "$SSD_ROOT" >/dev/null 2>&1 || true
+    local fst="" ssd_ok=0
+    if [[ -z ${ADP_SSD_ROOT:-} ]]; then
+        fst=$(findmnt --mountpoint "$SSD_ROOT" -n -o FSTYPE 2>/dev/null || true)
+        if grep -Eq '^[[:space:]]*exfat[[:space:]]*$' <<<"$fst"; then
+            ssd_ok=1
+        fi
+    else
+        ssd_ok=1
+    fi
+    if (( ssd_ok == 1 )) && [[ -d $SSD_ROOT/Astrophotography ]] \
+        && touch "$SSD_ROOT/Astrophotography/.astrodragonpi-write-test" 2>/dev/null; then
+        rm -f "$SSD_ROOT/Astrophotography/.astrodragonpi-write-test" || true
+        CAPTURE_ROOT=$SSD_ROOT/Astrophotography
+        return 0
+    fi
+    CAPTURE_ROOT=$BUFFER_ROOT
+    mkdir -p "$CAPTURE_ROOT"
+    printf 'SSD not attached: capturing to the SD-card buffer %s; run dragon-offload when the SSD is back\n' "$CAPTURE_ROOT" >&2
+}
+
+OBJECT=""
+declare -a PASS=()
+while (( $# > 0 )); do
+    case "$1" in
+        -h|--help) usage ;;
+        --exposure|--gain|--offset|--frames|--interval|--bursts|--camera|--driver|--host|--port)
+            if (( $# < 2 )); then echo "missing value for $1" >&2; exit 2; fi
+            PASS+=("$1" "$2"); shift 2 ;;
+        -*)
+            PASS+=("$1"); shift ;;
+        *)
+            if [[ -n $OBJECT ]]; then echo "one object name only (got '$OBJECT' and '$1')" >&2; exit 2; fi
+            OBJECT=$1; shift ;;
+    esac
+done
+[[ -n $OBJECT ]] || usage
+
+if [[ ! -f "$ANALYSIS/tracking_platesolve.py" ]]; then
+    echo "error: no Pi toolkit at $ANALYSIS: run mac/dragon-sync.sh on the Mac" >&2
+    exit 1
+fi
+if [[ ! -f $TEMPLATE ]]; then
+    echo "error: burst_capture.py not found at $TEMPLATE (run provision.sh)" >&2
+    exit 1
+fi
+choose_capture_root
+
+PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 ADP_ANALYSIS="$ANALYSIS" \
+    exec "$UV" run --offline --no-project --python 3.14 --managed-python --with numpy==2.5.3 --with astropy==8.0.1 \
+    python "$TEMPLATE" --root "$CAPTURE_ROOT" --object "$OBJECT" "${PASS[@]}"

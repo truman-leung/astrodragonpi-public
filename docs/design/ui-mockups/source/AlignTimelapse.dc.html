@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ADP Align timelapse</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#000}
+.app{font-family:-apple-system,"SF Pro Text",system-ui,sans-serif;color:#ff5a4f;-webkit-font-smoothing:antialiased}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-variant-numeric:tabular-nums}
+.strip{display:flex;gap:6px;padding:8px 16px;border-bottom:1px solid #3d0c10}
+.chip{display:flex;align-items:center;gap:5px;height:30px;padding:0 9px;border:1px solid #4a1015;border-radius:15px;font:600 13px/1 ui-monospace,"SF Mono",Menlo,monospace;color:#ff5a4f;white-space:nowrap}
+.chip svg{width:15px;height:15px}
+.card{background:#120304;border:1px solid #3d0c10;border-radius:14px;padding:12px 14px}
+.lbl{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#ee2a22;font-weight:600}
+.seg{display:flex;border:1px solid #4a1015;border-radius:10px;padding:2px;gap:2px}
+.seg a{display:flex;align-items:center;height:32px;padding:0 10px;border-radius:8px;color:#ee2a22;text-decoration:none;font:600 13px/1 -apple-system,system-ui,sans-serif}
+.seg a.on{background:#ff5a4f;color:#000}
+.pick{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:0 12px;border-radius:12px;border:1px solid #4a1015;background:#120304;color:#ff5a4f;font:600 15px/1.2 -apple-system,system-ui,sans-serif;text-align:left;box-sizing:border-box}
+.pick.on{border:2px solid #ff5a4f}
+.field{display:flex;flex-direction:column;gap:6px}
+.field input{height:46px;box-sizing:border-box;padding:0 12px;border-radius:12px;border:1px solid #4a1015;background:#120304;color:#ff5a4f;font:600 17px/1 ui-monospace,"SF Mono",Menlo,monospace;width:100%}
+.btn{display:flex;align-items:center;justify-content:center;width:100%;height:54px;border-radius:14px;border:0;background:#ff5a4f;color:#000;font:700 17px/1 -apple-system,system-ui,sans-serif}
+.tabs{position:absolute;left:0;right:0;bottom:0;height:84px;box-sizing:border-box;padding-bottom:30px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid #3d0c10;background:#000}
+.tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:#ee2a22;text-decoration:none;font-size:11px;font-weight:600;border-top:3px solid transparent}
+.tab.on{color:#ff5a4f;border-top-color:#ff5a4f}
+.tab svg{width:24px;height:24px}
+svg.i{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+a{color:#ff5a4f}a:hover{color:#ff8a80}
+</style>
+</helmet>
+<div class="app" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #000; padding-top: 50px; box-sizing: border-box">
+  <header class="strip" aria-label="Status">
+    <div class="chip"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10l4 4 8-8"></path></svg>Clock</div>
+    <div class="chip"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 3a2 2 0 014 0v8.5a4 4 0 11-4 0z"></path></svg>71.8°</div>
+    <div class="chip"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="5" width="16" height="10" rx="2"></rect><path d="M6 11h.01"></path></svg>450 GB</div>
+    <div class="chip"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="11" r="6"></circle><path d="M10 8v3l2 1M8 2h4"></path></svg>58:05</div>
+  </header>
+
+  <main style="padding: 12px 16px; display: flex; flex-direction: column; gap: 10px">
+    <div style="display: flex; align-items: center; justify-content: space-between">
+      <h1 style="margin: 0; font-size: 30px; font-weight: 800">Align</h1>
+      <nav class="seg" aria-label="Method">
+        <a href="AlignRunning.dc.html">Slew</a>
+        <a href="AlignWatch.dc.html">Watch</a>
+        <a class="on" href="AlignTimelapse.dc.html" aria-current="page">Timelapse</a>
+      </nav>
+    </div>
+
+    <span class="lbl">Tonight's capture folders</span>
+    <div role="radiogroup" aria-label="Capture folder" style="display: flex; flex-direction: column; gap: 6px">
+      <button class="pick on" role="radio" aria-checked="true"><span style="flex: 1">north-3</span><span class="mono" style="font-size: 12px; color: #ee2a22">2 bursts · 10 frames</span></button>
+      <button class="pick" role="radio" aria-checked="false"><span style="flex: 1">north-2</span><span class="mono" style="font-size: 12px; color: #ee2a22">used · 2.10°</span></button>
+      <button class="pick" role="radio" aria-checked="false"><span style="flex: 1">north-1</span><span class="mono" style="font-size: 12px; color: #ee2a22">used · 4.41°</span></button>
+    </div>
+    <button style="height: 44px; border-radius: 12px; border: 1.5px solid #ff5a4f; background: transparent; color: #ff5a4f; font: 600 15px/1 -apple-system, system-ui, sans-serif">Capture new: 5 × 1 s, 2 bursts, 5 min apart</button>
+
+    <div style="display: flex; justify-content: space-between; align-items: center">
+      <span class="lbl">Hint</span>
+      <a href="WhereAmI.dc.html" style="display: flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 12px; border: 1.5px solid #ff5a4f; background: transparent; color: #ff5a4f; text-decoration: none; font: 700 15px/1 -apple-system, system-ui, sans-serif; box-sizing: border-box"><svg class="i" viewBox="0 0 20 20" aria-hidden="true" style="width: 18px; height: 18px"><circle cx="10" cy="10" r="6"></circle><path d="M10 2v4M10 14v4M2 10h4M14 10h4"></path></svg>Where am I?</a>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+      <div class="field"><label class="lbl" for="hra">RA (h)</label><input id="hra" type="text" inputmode="decimal" value="18.870"></div>
+      <div class="field"><label class="lbl" for="hdec">Dec (°)</label><input id="hdec" type="text" inputmode="decimal" value="33.17"></div>
+      <span style="grid-column: span 2; margin-top: -4px; font-size: 12px; color: #ee2a22">filled from Where am I · 3 min ago</span>
+    </div>
+
+    <button class="btn">Solve north-3</button>
+    <p style="margin: 0; font-size: 13px; line-height: 1.4; color: #ee2a22">Corrections over 2° are halved and marked "re-measure". The result card matches the slew loop's.</p>
+  </main>
+
+  <nav class="tabs" aria-label="Sections">
+    <a class="tab" href="Main.dc.html"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M15 12.5A6.5 6.5 0 017.5 5a6.5 6.5 0 107.5 7.5z"></path></svg>Tonight</a>
+    <a class="tab on" href="AlignRunning.dc.html" aria-current="page"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"></circle><path d="M13 7l-2 4-4 2 2-4z"></path></svg>Align</a>
+    <a class="tab" href="Focus.dc.html"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3"></circle><path d="M3 7V4a1 1 0 011-1h3M13 3h3a1 1 0 011 1v3M17 13v3a1 1 0 01-1 1h-3M7 17H4a1 1 0 01-1-1v-3"></path></svg>Focus</a>
+    <a class="tab" href="ImageRunning.dc.html"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2"></rect><path d="M3 13l4-4 4 4 2-2 4 4"></path></svg>Image</a>
+    <a class="tab" href="Monitor.dc.html"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="5" cy="10" r="1"></circle><circle cx="10" cy="10" r="1"></circle><circle cx="15" cy="10" r="1"></circle></svg>More</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

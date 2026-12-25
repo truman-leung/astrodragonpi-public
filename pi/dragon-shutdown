@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Unmount the DragonSSD cleanly, refresh the RTC from chrony and power off. With no SSD mounted it
+# refreshes the RTC and powers off. --check only lists the processes holding the SSD, as JSON, and
+# powers nothing off (it needs no root: the app runs it as `sudo -n`, and the sudoers rule allows any
+# arguments). --json prints one JSON object instead of the progress lines (they move to stderr).
+# Exit codes: 0 ok, 1 not run as root (without --check), 2 usage or refusal (SSD files are open: close
+# them first), 3 the unmount failed (not powering off).
+
+usage() {
+  cat >&2 <<'EOF'
+usage: sudo dragon-shutdown [--json]      # unmount the SSD, refresh the RTC, power off
+       dragon-shutdown --check [--json]   # list the processes holding the SSD, power nothing off
+EOF
+  exit 2
+}
+
+CHECK=0
+JSON=0
+while (( $# > 0 )); do
+  case $1 in
+    --check) CHECK=1; shift ;;
+    --json) JSON=1; shift ;;
+    -h|--help) usage ;;
+    *) printf 'error: unknown argument %s\n' "$1" >&2; usage ;;
+  esac
+done
+
+# --check changes nothing, so it runs as any user (the app calls it as `sudo -n` anyway).
+if (( CHECK == 0 && EUID != 0 )); then
+  echo "run with sudo" >&2
+  exit 1
+fi
+
+# Never let this script's own cwd pin the SSD.
+cd /
+
+MOUNT=${ADP_SSD_ROOT:-/Volumes/DragonSSD}    # ADP_SSD_ROOT is a test override
+STATE_DIR=/var/lib/astrodragonpi
+rtc_state=none       # none|unchanged|updated|failed
+umount_state=none    # none|ok|failed (nothing to unmount, unmounted, umount failed)
+poweroff=0           # this run is powering the Pi off
+
+json_escape() { # single-line values only: the backslash and the quote are the only escapes needed
+  local s=$1
+  s=${s//\\/\\\\}
+  s=${s//\"/\\\"}
+  printf '%s' "$s"
+}
+
+note() { # progress: stdout normally, stderr with --json (stdout then holds only the JSON object)
+  if (( JSON == 1 )); then
+    printf '%s\n' "$*" >&2
+  else
+    printf '%s\n' "$*"
+  fi
+}
+
+holders_json() { # the holder PIDs (space-separated in $pids) as [{"pid":N,"command":"..."}]
+  local pid comm sep=""
+  for pid in $pids; do
+    comm=$(ps -o comm= -p "$pid" 2>/dev/null || true)
+    comm=${comm//$'\n'/}
+    printf '%s{"pid":%s,"command":"%s"}' "$sep" "$pid" "$(json_escape "$comm")"
+    sep=,
+  done
+}
+
+mount_json() { # the fields --check and the full result share
+  local m=false
+  if (( mounted == 1 )); then m=true; fi
+  printf '"mount":"%s","mounted":%s,"fstype":"%s","holders":[%s]' \
+    "$(json_escape "$MOUNT")" "$m" "$(json_escape "$fstype")" "$(holders_json)"
+}
+
+print_check_json() { # <exit code>: --check output (the holders are the whole point)
+  printf '{%s,"exit_code":%s}\n' "$(mount_json)" "$1"
+}
+
+print_result_json() { # <exit code>: the shutdown output
+  local p=false
+  if (( poweroff == 1 )); then p=true; fi
+  printf '{%s,"rtc":"%s","umount":"%s","poweroff":%s,"exit_code":%s}\n' \
+    "$(mount_json)" "$rtc_state" "$umount_state" "$p" "$1"
+}
+
+# x-systemd.automount makes findmnt report both the autofs and the exfat line;
+# treat the SSD as mounted only when an exfat line is present.
+fst=$(findmnt --mountpoint "$MOUNT" -n -o FSTYPE 2>/dev/null || true)
+mounted=0
+fstype=${fst%%$'\n'*}                 # first line: 'autofs' while an attached SSD sits idle
+fstype=${fstype//[[:space:]]/}
+if grep -Eq '^[[:space:]]*exfat[[:space:]]*$' <<<"$fst"; then
+  mounted=1
+  fstype=exfat
+fi
+
+pids=""
+if (( mounted == 1 )); then
+  # fuser writes the path and the PIDs; the path holds no digits, so keep digits only. Tolerate a
+  # version that writes the path to stdout too by dropping everything up to the last colon first.
+  # Only a real mount can hold processes: fuser -m on anything else lists whoever uses the filesystem
+  # that contains it (measured on the Pi 2026-11-08: the root filesystem's processes).
+  raw=$(fuser -m "$MOUNT" 2>/dev/null || true)
+  pids=$(tr -cs '0-9' ' ' <<<"${raw##*:}")
+  pids=${pids# }
+  pids=${pids% }
+fi
+
+if (( CHECK == 1 )); then
+  # --check: report what holds the SSD and exit. It never unmounts and never powers off.
+  check_rc=0
+  if [[ -n $pids ]]; then
+    check_rc=2
+  fi
+  print_check_json "$check_rc"
+  exit "$check_rc"
+fi
+
+mkdir -p "$STATE_DIR"
+
+if (( mounted == 1 )); then
+  if [[ -n $pids ]]; then
+    if (( JSON == 1 )); then
+      # stdout carries only the JSON object in --json mode.
+      ps -o pid,comm -p $pids >&2 || true
+    else
+      ps -o pid,comm -p $pids || true
+    fi
+    echo "close these apps (AstroDMx, KStars, file manager, Konsole cd'd into the SSD) first" >&2
+    if (( JSON == 1 )); then
+      print_result_json 2
+    fi
+    exit 2
+  fi
+else
+  note "SSD not mounted; nothing to unmount."
+fi
+
+sync
+
+if [[ -e /dev/rtc0 ]]; then
+  tracking=$(chronyc -n tracking 2>/dev/null || true)
+  if grep -Eq '^Leap status *: Normal' <<<"$tracking"; then
+    refid=$(sed -n 's/^Reference ID *: *//p' <<<"$tracking")
+    if hwclock --systohc; then
+      touch "$STATE_DIR/rtc_written"
+      rtc_state=updated
+      note "RTC updated from $refid"
+    else
+      rtc_state=failed
+      echo "warning: 'hwclock --systohc' failed; RTC left as it was" >&2
+    fi
+  else
+    rtc_state=unchanged
+    note "RTC left unchanged (clock not synchronized)"
+  fi
+else
+  note "RTC: none fitted (no /dev/rtc0)"
+fi
+
+if (( mounted == 1 )); then
+  if ! umount "$MOUNT"; then
+    umount_state=failed
+    echo "failed to unmount $MOUNT; not powering off" >&2
+    if (( JSON == 1 )); then
+      print_result_json 3
+    fi
+    exit 3
+  fi
+  umount_state=ok
+fi
+
+if (( mounted == 1 )); then
+  note "SSD unmounted. Powering off. Wait for the green ACT LED to stop flashing before removing power or the SSD."
+else
+  note "Powering off. Wait for the green ACT LED to stop flashing before removing power or the SSD."
+fi
+poweroff=1
+if (( JSON == 1 )); then
+  print_result_json 0
+fi
+systemctl poweroff

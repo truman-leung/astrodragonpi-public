@@ -1,0 +1,36 @@
+<svg viewBox="0 0 640 500" width="640" height="500" xmlns="http://www.w3.org/2000/svg" font-family="sans-serif" font-size="14">
+  <rect width="640" height="500" fill="white"/>
+  <line x1="50" y1="110" x2="50" y2="50" stroke="black" stroke-width="2"/>
+  <polygon points="50,38 43,54 57,54" fill="black"/>
+  <text x="44" y="32" fill="black">N</text>
+  <text x="18" y="130" fill="#666" font-size="12">true north</text>
+  <g transform="rotate(-43 240 235)">
+    <rect x="150" y="110" width="180" height="250" fill="none" stroke="#c0392b" stroke-width="1.5" stroke-dasharray="6 5"/>
+  </g>
+  <text x="95" y="455" fill="#c0392b" font-size="13">tonight: about 43° off, toward NW</text>
+  <path d="M 150 60 A 180 180 0 0 1 225 52" fill="none" stroke="#c0392b" stroke-width="2"/>
+  <polygon points="232,52 220,46 221,59" fill="#c0392b"/>
+  <text x="128" y="44" fill="#c0392b" font-size="13">turn clockwise</text>
+  <rect x="150" y="110" width="180" height="250" fill="#eaf2fb" stroke="#2471a3" stroke-width="3"/>
+  <text x="194" y="230" fill="#2471a3">platform</text>
+  <text x="190" y="248" fill="#2471a3" font-size="12">(seen from above)</text>
+  <text x="203" y="130" fill="black" font-size="12">north end</text>
+  <text x="203" y="352" fill="black" font-size="12">south end</text>
+  <line x1="418" y1="440" x2="480" y2="30" stroke="#888" stroke-width="12"/>
+  <text x="492" y="60" fill="#666">wall</text>
+  <text x="492" y="78" fill="#666" font-size="12">(runs 8.6° east</text>
+  <text x="492" y="94" fill="#666" font-size="12">of north)</text>
+  <line x1="330" y1="110" x2="462" y2="110" stroke="#1e8449" stroke-width="2"/>
+  <polygon points="462,110 452,105 452,115" fill="#1e8449"/>
+  <polygon points="330,110 340,105 340,115" fill="#1e8449"/>
+  <text x="340" y="100" fill="#1e8449">north gap: 276 mm</text>
+  <line x1="330" y1="360" x2="424" y2="360" stroke="#1e8449" stroke-width="2"/>
+  <polygon points="424,360 414,355 414,365" fill="#1e8449"/>
+  <polygon points="330,360 340,355 340,365" fill="#1e8449"/>
+  <text x="335" y="382" fill="#1e8449">south gap: 200 mm</text>
+  <line x1="120" y1="110" x2="120" y2="360" stroke="black" stroke-width="1.5"/>
+  <line x1="112" y1="110" x2="128" y2="110" stroke="black" stroke-width="1.5"/>
+  <line x1="112" y1="360" x2="128" y2="360" stroke="black" stroke-width="1.5"/>
+  <text x="66" y="240" fill="black">500 mm</text>
+  <text x="40" y="482" fill="black">Rule: north gap − south gap = 0.152 × distance between your two points</text>
+</svg>

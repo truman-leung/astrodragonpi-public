@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ADP Where am I</title>
+
+</head>
+<body>
+
+
+<style>
+body{margin:0;background:#000}
+.app{font-family:-apple-system,"SF Pro Text",system-ui,sans-serif;color:#ff5a4f;-webkit-font-smoothing:antialiased}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-variant-numeric:tabular-nums}
+.strip{display:flex;gap:6px;padding:8px 16px;border-bottom:1px solid #3d0c10}
+.chip{display:flex;align-items:center;gap:5px;height:30px;padding:0 9px;border:1px solid #4a1015;border-radius:15px;font:600 13px/1 ui-monospace,"SF Mono",Menlo,monospace;color:#ff5a4f;white-space:nowrap}
+.chip svg{width:15px;height:15px}
+.card{background:#120304;border:1px solid #3d0c10;border-radius:14px;padding:12px 14px}
+.lbl{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#ee2a22;font-weight:600}
+.btn{display:flex;align-items:center;justify-content:center;width:100%;height:52px;border-radius:14px;border:0;background:#ff5a4f;color:#000;font:700 17px/1 -apple-system,system-ui,sans-serif;text-decoration:none;box-sizing:border-box}
+.btn2{display:flex;align-items:center;justify-content:center;height:46px;border-radius:12px;border:1.5px solid #ff5a4f;background:transparent;color:#ff5a4f;font:600 15px/1 -apple-system,system-ui,sans-serif;text-decoration:none;box-sizing:border-box}
+.tabs{position:absolute;left:0;right:0;bottom:0;height:84px;box-sizing:border-box;padding-bottom:30px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid #3d0c10;background:#000}
+.tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:#ee2a22;text-decoration:none;font-size:11px;font-weight:600;border-top:3px solid transparent}
+.tab.on{color:#ff5a4f;border-top-color:#ff5a4f}
+.tab svg{width:24px;height:24px}
+svg.i{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+a{color:#ff5a4f}a:hover{color:#ff8a80}
+</style>
+
+<div class="app" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #000; padding-top: 50px; box-sizing: border-box">
+  <header class="strip" aria-label="Status">
+    <div class="chip"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10l4 4 8-8"></path></svg>Clock</div>
+    <div class="chip"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 3a2 2 0 014 0v8.5a4 4 0 11-4 0z"></path></svg>72.0°</div>
+    <div class="chip"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="5" width="16" height="10" rx="2"></rect><path d="M6 11h.01"></path></svg>450 GB</div>
+    <div class="chip"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="11" r="6"></circle><path d="M10 8v3l2 1M8 2h4"></path></svg>40:12</div>
+  </header>
+
+  <main style="padding: 10px 16px; display: flex; flex-direction: column; gap: 10px">
+    <div style="display: flex; align-items: center; gap: 4px">
+      <a href="Mount.html" aria-label="Back to Mount" style="display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-left: -12px">
+        <svg class="i" viewBox="0 0 20 20" aria-hidden="true" style="width: 22px; height: 22px"><path d="M12 5l-5 5 5 5"></path></svg>
+      </a>
+      <h1 style="margin: 0; font-size: 24px; font-weight: 800">Where am I?</h1>
+    </div>
+
+    <section class="card" style="display: flex; flex-direction: column; gap: 8px">
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+        <div style="display: flex; flex-direction: column; gap: 2px">
+          <span class="lbl">RA</span>
+          <span class="mono" style="font-size: 22px; font-weight: 700">18h 52m 10s</span>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 2px">
+          <span class="lbl">Dec</span>
+          <span class="mono" style="font-size: 22px; font-weight: 700">+33° 10′</span>
+        </div>
+      </div>
+      <span class="mono" style="font-size: 12px; color: #ee2a22">rotation 81.6° · 0.50″/px · solved in 2.4 s · hint: target M57</span>
+    </section>
+
+    <section class="card" style="display: flex; flex-direction: column; gap: 6px; border-color: #ff5a4f">
+      <div style="display: flex; justify-content: space-between; align-items: center">
+        <span class="lbl">Target M57</span>
+        <button aria-label="Change or clear the target" style="height: 44px; margin: -8px -6px -8px 0; padding: 0 12px; border-radius: 10px; border: 1.5px solid #ff5a4f; background: transparent; color: #ff5a4f; font: 600 14px/1 -apple-system, system-ui, sans-serif">Change</button>
+      </div>
+      <span style="font-size: 20px; font-weight: 800">0.25° away: 0.21° W, 0.14° S</span>
+      <span style="font-size: 13px; color: #ee2a22">Costs about 1 min of platform travel.</span>
+    </section>
+
+    <section aria-label="Nearby" style="display: flex; flex-direction: column">
+      <span class="lbl" style="padding-bottom: 4px">Nearby</span>
+      <div style="display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid #3d0c10; font-size: 15px"><span>M57 Ring Nebula</span><span class="mono">0.25°</span></div>
+      <div style="display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid #3d0c10; font-size: 15px"><span>Sheliak (β Lyr)</span><span class="mono">0.4°</span></div>
+      <div style="display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid #3d0c10; font-size: 15px"><span>Vega</span><span class="mono">6.3°</span></div>
+    </section>
+
+    <p style="margin: 0; font-size: 13px; color: #ee2a22">Valid until you move the Dob by hand. Platform motion is followed automatically.</p>
+
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+      <button class="btn2">Again</button>
+      <a class="btn2" href="AlignTimelapse.html">Use as align hint</a>
+    </div>
+    <button class="btn">Sync Ekos to this position</button>
+    <span style="font-size: 12px; color: #ee2a22; text-align: center">The app reads the mount back to confirm the sync took.</span>
+  </main>
+
+  <nav class="tabs" aria-label="Sections">
+    <a class="tab" href="Main.html"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M15 12.5A6.5 6.5 0 017.5 5a6.5 6.5 0 107.5 7.5z"></path></svg>Tonight</a>
+    <a class="tab" href="AlignRunning.html"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"></circle><path d="M13 7l-2 4-4 2 2-4z"></path></svg>Align</a>
+    <a class="tab" href="Focus.html"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3"></circle><path d="M3 7V4a1 1 0 011-1h3M13 3h3a1 1 0 011 1v3M17 13v3a1 1 0 01-1 1h-3M7 17H4a1 1 0 01-1-1v-3"></path></svg>Focus</a>
+    <a class="tab" href="ImageRunning.html"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2"></rect><path d="M3 13l4-4 4 4 2-2 4 4"></path></svg>Image</a>
+    <a class="tab on" href="Monitor.html" aria-current="page"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="5" cy="10" r="1"></circle><circle cx="10" cy="10" r="1"></circle><circle cx="15" cy="10" r="1"></circle></svg>More</a>
+  </nav>
+</div>
+
+
+</body>
+</html>

@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "tool": "platesolve_alignment",
+  "updated_utc": "2026-10-25T18:20:57.328587Z",
+  "fields": {
+    "l_az_mm": {
+      "name": "horizontal distance from the south pivot to the azimuth reference foot",
+      "value": 390.0,
+      "unit": "mm",
+      "basis": "reported",
+      "source": "User statements recorded 2026-10-18..24: base L = 390 mm north-south with the pivot at the south feet (E-W 380 mm); feet adjustable. Stored 2026-10-25 for polar_watch/platesolve_alignment"
+    },
+    "l_alt_mm": {
+      "name": "north-south distance between the south support and the north feet line",
+      "value": 390.0,
+      "unit": "mm",
+      "basis": "reported",
+      "source": "User statements recorded 2026-10-18..24: base L = 390 mm north-south with the pivot at the south feet (E-W 380 mm); feet adjustable. Stored 2026-10-25 for polar_watch/platesolve_alignment"
+    },
+    "feet_adjustable": {
+      "name": "are the platform feet adjustable",
+      "value": true,
+      "unit": "boolean",
+      "basis": "reported",
+      "source": "User statements recorded 2026-10-18..24: base L = 390 mm north-south with the pivot at the south feet (E-W 380 mm); feet adjustable. Stored 2026-10-25 for polar_watch/platesolve_alignment"
+    }
+  },
+  "conventions": {
+    "azimuth": "prior az angle error positive = platform axis points west of the celestial pole; correction swings the north end of the base east (a clockwise turn seen from above) by L_az * tan(angle)",
+    "altitude": "prior alt error positive = axis points too high; correction lowers the north end by L_alt * tan(angle)"
+  },
+  "notes": "User-supplied base geometry for converting angular errors into foot movements; not a certification of as-built geometry."
+}

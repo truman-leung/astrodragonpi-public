@@ -1,0 +1,197 @@
+#!/usr/bin/env bash
+# Interactive semi-automated slew polar alignment: AstroDMx keeps capturing; the platform is slewed
+# between the A and B frame sets and the base correction is printed each cycle.
+# App mode (--app --control FILE [--events FILE]) is passed through to align_slew.py: no stdin is
+# read; the app writes {"cmd":"cycle"|"quit"} to the control file and follows the events file.
+# Test-only env overrides: ADP_SLEW_SCRIPT (align_slew.py source, default the installed path),
+# ADP_VALIDATION (validation root override), ADP_SSD_ROOT (SSD mount point) and ADP_BUFFER (SD-card
+# buffer root).
+set -euo pipefail
+
+ANALYSIS=${ADP_ANALYSIS:-/home/astronaut/astrodragonpi-toolkit/current/stars/2026-10-06/analysis}
+TEMPLATE=${ADP_SLEW_SCRIPT:-/usr/local/share/astrodragonpi/align_slew.py}
+SSD_ROOT=${ADP_SSD_ROOT:-/Volumes/DragonSSD}
+BUFFER_ROOT=${ADP_BUFFER:-$HOME/adp-buffer/Astrophotography}
+UV=$(command -v uv || echo /home/astronaut/.local/bin/uv)
+
+# Pick the validation root: ADP_VALIDATION wins; otherwise the SSD's validation/ when the DragonSSD
+# is an exfat mount with a writable tree; otherwise the SD-card buffer, said in one line on stderr.
+choose_validation_root() {
+    if [[ -n ${ADP_VALIDATION:-} ]]; then
+        VALIDATION_ROOT=$ADP_VALIDATION
+        return 0
+    fi
+    # A plain ls on the automount point attaches the SSD when it is plugged in.
+    ls "$SSD_ROOT" >/dev/null 2>&1 || true
+    local fst="" ssd_ok=0
+    if [[ -z ${ADP_SSD_ROOT:-} ]]; then
+        fst=$(findmnt --mountpoint "$SSD_ROOT" -n -o FSTYPE 2>/dev/null || true)
+        if grep -Eq '^[[:space:]]*exfat[[:space:]]*$' <<<"$fst"; then
+            ssd_ok=1
+        fi
+    else
+        ssd_ok=1
+    fi
+    if (( ssd_ok == 1 )) && [[ -d $SSD_ROOT/Astrophotography ]] \
+        && touch "$SSD_ROOT/Astrophotography/.astrodragonpi-write-test" 2>/dev/null; then
+        rm -f "$SSD_ROOT/Astrophotography/.astrodragonpi-write-test" || true
+        VALIDATION_ROOT=$SSD_ROOT/Astrophotography/validation
+        return 0
+    fi
+    VALIDATION_ROOT=$BUFFER_ROOT/validation
+    printf 'SSD not attached: writing to the SD-card buffer %s; run dragon-offload when the SSD is back\n' "$VALIDATION_ROOT" >&2
+}
+
+usage() {
+    echo "usage: dragon-slew <watch_dir> [--label NAME] [--hint-ra H --hint-dec D] [--slew-deg 6]" >&2
+    echo "       [--first west|east] [--frames 3] [--settle-s 5] [--site-gps | --site-lat X --site-lon Y --site-height Z]" >&2
+    echo "       [--mount \"LX200 OnStep\"] [--rate-element 6] [--geometry-file PATH] [--travel-deg 17.8]" >&2
+    echo "       [--travel-cam | --no-travel-cam] [--mm-per-deg 7]" >&2
+    echo "       [--app --control FILE [--events FILE]]   (web app: no stdin, ndjson cycle/quit + events)" >&2
+    exit 2
+}
+
+# B1: a label becomes one path segment of the validation directory (<date>_slew_<label>), so reject
+# anything that could leave the root before it is used to build a path.
+validate_label() {
+    local label=$1
+    if [[ -z $label ]]; then
+        echo "error: --label must not be empty" >&2
+        usage
+    fi
+    if [[ $label == */* || $label == *..* || $label == -* || $label == .* ]]; then
+        echo "error: --label must not contain '/', '..' or start with '-' or '.'" >&2
+        usage
+    fi
+    if [[ $label =~ [[:cntrl:]] ]]; then
+        echo "error: --label must not contain control characters" >&2
+        usage
+    fi
+}
+
+# Replace --site-gps with the --site-lat/--site-lon/--site-height flags from the current GPS fix.
+# --site-gps mixed with explicit --site-* flags is a usage error. Sets the global ARGS array.
+expand_site_gps() {
+    local -a args=()
+    local a has_gps=0 conflict=0
+    for a in "$@"; do
+        case "$a" in
+            --site-gps) has_gps=1 ;;
+            --site-lat|--site-lon|--site-height|--site-lat=*|--site-lon=*|--site-height=*) conflict=1; args+=("$a") ;;
+            *) args+=("$a") ;;
+        esac
+    done
+    if (( has_gps )); then
+        if (( conflict )); then
+            echo "use either --site-gps or --site-*" >&2
+            exit 2
+        fi
+        local out rc
+        out=$(dragon-gps) && rc=0 || rc=$?
+        if (( rc != 0 )); then
+            exit "$rc"
+        fi
+        local -a site_flags=()
+        read -r -a site_flags <<<"$out"
+        args+=("${site_flags[@]}")
+    fi
+    ARGS=("${args[@]}")
+}
+
+WATCH_DIR=""
+LABEL=""
+declare -a PASS=()
+seen_watch=0
+while (( $# > 0 )); do
+    case "$1" in
+        --label)
+            if (( $# < 2 )); then echo "missing value for --label" >&2; exit 2; fi
+            LABEL=$2; shift 2 ;;
+        --label=*) LABEL=${1#*=}; shift ;;
+        --hint-ra|--hint-dec|--slew-deg|--first|--frames|--settle-s|--site-lat|--site-lon|--site-height|--mount|--rate-element|--geometry-file|--travel-deg|--mm-per-deg|--control|--events)
+            if (( $# < 2 )); then echo "missing value for $1" >&2; exit 2; fi
+            PASS+=("$1" "$2"); shift 2 ;;
+        --hint-ra=*|--hint-dec=*|--slew-deg=*|--first=*|--frames=*|--settle-s=*|--site-lat=*|--site-lon=*|--site-height=*|--mount=*|--rate-element=*|--geometry-file=*|--travel-deg=*|--mm-per-deg=*|--control=*|--events=*)
+            PASS+=("$1"); shift ;;
+        --site-gps|--app)
+            PASS+=("$1"); shift ;;
+        -*)
+            PASS+=("$1"); shift ;;
+        *)
+            if (( seen_watch )); then PASS+=("$1"); else WATCH_DIR=$1; seen_watch=1; fi
+            shift ;;
+    esac
+done
+
+if [[ -z $WATCH_DIR ]]; then
+    usage
+fi
+if [[ ! -d $WATCH_DIR ]]; then
+    echo "$WATCH_DIR: not a directory" >&2
+    exit 2
+fi
+
+expand_site_gps "${PASS[@]}"
+PASS=("${ARGS[@]}")
+choose_validation_root
+
+if [[ ! -f "$ANALYSIS/tracking_polarwatch.py" ]]; then
+    echo "error: no Pi toolkit at $ANALYSIS: run mac/dragon-sync.sh on the Mac" >&2
+    exit 1
+fi
+if [[ ! -f $TEMPLATE ]]; then
+    echo "error: align_slew.py not found at $TEMPLATE (run provision.sh)" >&2
+    exit 1
+fi
+
+# Resolve first so relative arguments still yield the AstroDMx date folder and label.
+WATCH_DIR=$(realpath -- "$WATCH_DIR")
+parent=$(basename -- "$(dirname -- "$WATCH_DIR")")
+if [[ $parent =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+    date_str=$parent
+else
+    date_str=$(date +%F)
+fi
+if [[ -z $LABEL ]]; then
+    LABEL=$(basename -- "$WATCH_DIR")
+fi
+validate_label "$LABEL"
+OUT="$VALIDATION_ROOT/${date_str}_slew_${LABEL}"
+if [[ -e $OUT || -L $OUT ]]; then
+    echo "refused: $OUT exists; pass --label <new name>" >&2
+    exit 2
+fi
+
+# B1: the parent must be the real validation root (a label with '/' or '..' is already rejected, so
+# this is the second lock on the same door), and OUT is created without -p so no ancestor is made.
+mkdir -p "$VALIDATION_ROOT"
+if [[ $(realpath -- "$(dirname -- "$OUT")") != "$(realpath -- "$VALIDATION_ROOT")" ]]; then
+    echo "error: label $LABEL would leave the validation root $VALIDATION_ROOT" >&2
+    usage
+fi
+mkdir -- "$OUT"
+CREATED_OUT=1
+
+# The exit status comes from align_slew.py (PIPESTATUS[0]); tee only logs the console. The script is
+# interactive (plain input()): stdin stays the terminal, stdout is tee'd.
+rc=0
+set +e
+PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg PYTHONUNBUFFERED=1 ADP_ANALYSIS="$ANALYSIS" \
+    "$UV" run --offline --no-project --python 3.14 --managed-python --with numpy==2.5.3 --with astropy==8.0.1 \
+    python "$TEMPLATE" --watch "$WATCH_DIR" --output "$OUT" "${PASS[@]}" | tee "$OUT/console.txt"
+rc=${PIPESTATUS[0]}
+set -e
+
+# B5-style cleanup: a usage error or a declined confirmation before any solve removes the fresh OUT,
+# so the same --label can be retried. Anything solved (solves/ exists) is kept.
+if (( rc == 2 )) && [[ ! -e "$OUT/solves" ]] && [[ ${CREATED_OUT:-0} == 1 ]]; then
+    rm -rf "$OUT"
+    echo "removed $OUT (no solves); fix the arguments and rerun"
+    exit "$rc"
+fi
+if [[ -f "$OUT/latest.json" ]]; then
+    echo "latest: $OUT/latest.json"
+else
+    echo "no cycle completed; see $OUT/console.txt" >&2
+fi
+exit "$rc"

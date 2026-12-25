@@ -1,0 +1,47 @@
+{
+  "v": 3,
+  "createdOnFiles": {"v": 1, "at": "2026-11-08T03:40:00Z"},
+  "title": "ADP Field App UI",
+  "launch": {"view": "canvas"},
+  "pages": [],
+  "boards": {
+    "Main.dc.html": {"x": 0, "y": 0, "w": 390, "h": 844, "title": "Tonight", "is_interactive": true, "radius": 44},
+    "Focus.dc.html": {"x": 470, "y": 0, "w": 390, "h": 844, "title": "Focus (live view)", "is_interactive": true, "radius": 44},
+    "AlignRunning.dc.html": {"x": 940, "y": 0, "w": 390, "h": 844, "title": "Align: cycle running", "is_interactive": true, "radius": 44},
+    "AlignResult.dc.html": {"x": 1410, "y": 0, "w": 390, "h": 844, "title": "Align: cycle result", "is_interactive": true, "radius": 44},
+    "Mount.dc.html": {"x": 1880, "y": 0, "w": 390, "h": 844, "title": "Mount & nudge", "is_interactive": true, "radius": 44},
+    "ImageSetup.dc.html": {"x": 0, "y": 1300, "w": 390, "h": 844, "title": "Image: quick sequence", "is_interactive": true, "radius": 44},
+    "ImageRunning.dc.html": {"x": 470, "y": 1300, "w": 390, "h": 844, "title": "Image: running", "is_interactive": true, "radius": 44},
+    "Monitor.dc.html": {"x": 940, "y": 1300, "w": 390, "h": 844, "title": "More: monitor", "is_interactive": true, "radius": 44},
+    "EndOfNight.dc.html": {"x": 1410, "y": 1300, "w": 390, "h": 844, "title": "End of night", "is_interactive": true, "radius": 44},
+    "WhereAmI.dc.html": {"x": 0, "y": 2600, "w": 390, "h": 844, "title": "Where am I?", "is_interactive": true, "radius": 44},
+    "AlignWatch.dc.html": {"x": 470, "y": 2600, "w": 390, "h": 844, "title": "Align: watch", "is_interactive": true, "radius": 44},
+    "AlignTimelapse.dc.html": {"x": 940, "y": 2600, "w": 390, "h": 844, "title": "Align: timelapse", "is_interactive": true, "radius": 44},
+    "ImageSaved.dc.html": {"x": 1410, "y": 2600, "w": 390, "h": 844, "title": "Image: saved sequences", "is_interactive": true, "radius": 44},
+    "Guide.dc.html": {"x": 1880, "y": 2600, "w": 390, "h": 844, "title": "Guide (PHD2)", "is_interactive": true, "radius": 44},
+    "Jobs.dc.html": {"x": 2350, "y": 2600, "w": 390, "h": 844, "title": "Jobs & logs", "is_interactive": true, "radius": 44}
+  },
+  "order": [
+    "Main.dc.html",
+    "Focus.dc.html",
+    "AlignRunning.dc.html",
+    "AlignResult.dc.html",
+    "Mount.dc.html",
+    "ImageSetup.dc.html",
+    "ImageRunning.dc.html",
+    "Monitor.dc.html",
+    "EndOfNight.dc.html",
+    "WhereAmI.dc.html",
+    "AlignWatch.dc.html",
+    "AlignTimelapse.dc.html",
+    "ImageSaved.dc.html",
+    "Guide.dc.html",
+    "Jobs.dc.html"
+  ],
+  "notes": {
+    "row1": {"x": 0, "y": -300, "text": "Night setup, focus and alignment", "kind": "title1", "maxW": 2270},
+    "row2": {"x": 0, "y": 1000, "text": "Imaging, monitoring and end of night", "kind": "title1", "maxW": 1800},
+    "row3": {"x": 0, "y": 2300, "text": "Where am I, other alignment methods, saved sequences, guiding and jobs", "kind": "title1", "maxW": 2740}
+  },
+  "designSystems": []
+}

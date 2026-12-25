@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ADP Image setup</title>
+
+</head>
+<body>
+
+
+<style>
+body{margin:0;background:#000}
+.app{font-family:-apple-system,"SF Pro Text",system-ui,sans-serif;color:#ff5a4f;-webkit-font-smoothing:antialiased}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-variant-numeric:tabular-nums}
+.strip{display:flex;gap:6px;padding:8px 16px;border-bottom:1px solid #3d0c10}
+.chip{display:flex;align-items:center;gap:5px;height:30px;padding:0 9px;border:1px solid #4a1015;border-radius:15px;font:600 13px/1 ui-monospace,"SF Mono",Menlo,monospace;color:#ff5a4f;white-space:nowrap}
+.chip svg{width:15px;height:15px}
+.card{background:#120304;border:1px solid #3d0c10;border-radius:14px;padding:14px}
+.lbl{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#ee2a22;font-weight:600}
+.field{display:flex;flex-direction:column;gap:6px}
+.field input{height:48px;box-sizing:border-box;padding:0 12px;border-radius:12px;border:1px solid #4a1015;background:#120304;color:#ff5a4f;font:600 18px/1 ui-monospace,"SF Mono",Menlo,monospace;outline:none;width:100%}
+.seg{display:flex;border:1px solid #4a1015;border-radius:10px;padding:2px;gap:2px}
+.seg button{height:32px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:#ee2a22;font:600 13px/1 -apple-system,system-ui,sans-serif}
+.seg button.on{background:#ff5a4f;color:#000}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:54px;border-radius:14px;border:0;background:#ff5a4f;color:#000;font:700 17px/1 -apple-system,system-ui,sans-serif;text-decoration:none;box-sizing:border-box}
+.ok{display:flex;align-items:center;gap:6px;font-size:14px}
+.tabs{position:absolute;left:0;right:0;bottom:0;height:84px;box-sizing:border-box;padding-bottom:30px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid #3d0c10;background:#000}
+.tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:#ee2a22;text-decoration:none;font-size:11px;font-weight:600;border-top:3px solid transparent}
+.tab.on{color:#ff5a4f;border-top-color:#ff5a4f}
+.tab svg{width:24px;height:24px}
+svg.i{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+a{color:#ff5a4f}a:hover{color:#ff8a80}
+</style>
+
+<div class="app" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #000; padding-top: 50px; box-sizing: border-box">
+  <header class="strip" aria-label="Status">
+    <div class="chip"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10l4 4 8-8"></path></svg>Clock</div>
+    <div class="chip"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 3a2 2 0 014 0v8.5a4 4 0 11-4 0z"></path></svg>70.4°</div>
+    <div class="chip"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="5" width="16" height="10" rx="2"></rect><path d="M6 11h.01"></path></svg>450 GB</div>
+    <div class="chip"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="11" r="6"></circle><path d="M10 8v3l2 1M8 2h4"></path></svg>46:00</div>
+  </header>
+
+  <main style="padding: 10px 16px; display: flex; flex-direction: column; gap: 12px">
+    <div style="display: flex; align-items: center; gap: 4px">
+      <a href="ImageRunning.html" aria-label="Back to Image" style="display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-left: -12px">
+        <svg class="i" viewBox="0 0 20 20" aria-hidden="true" style="width: 22px; height: 22px"><path d="M12 5l-5 5 5 5"></path></svg>
+      </a>
+      <h1 style="margin: 0; font-size: 24px; font-weight: 800">New sequence</h1>
+      <div class="seg" role="group" aria-label="Sequence source" style="margin-left: auto">
+        <button>Saved</button>
+        <button class="on" aria-pressed="true">Quick</button>
+      </div>
+    </div>
+
+    <form style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+      <div class="field" style="grid-column: span 2">
+        <label class="lbl" for="tgt">Target</label>
+        <input id="tgt" type="text" value="M57">
+      </div>
+      <div class="field">
+        <label class="lbl" for="exp">Exposure (s)</label>
+        <input id="exp" type="text" inputmode="decimal" value="60">
+      </div>
+      <div class="field">
+        <label class="lbl" for="cnt">Count</label>
+        <input id="cnt" type="text" inputmode="numeric" value="50">
+      </div>
+      <div class="field">
+        <label class="lbl" for="gain">Gain</label>
+        <input id="gain" type="text" inputmode="numeric" value="260">
+      </div>
+      <div class="field">
+        <label class="lbl" for="off">Offset</label>
+        <input id="off" type="text" inputmode="numeric" value="10">
+      </div>
+    </form>
+
+    <section class="card" style="display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-color: #ee2a22; border-style: dashed">
+      <div style="display: flex; justify-content: space-between; align-items: baseline">
+        <span class="lbl">Total</span>
+        <span class="mono" style="font-size: 26px; font-weight: 700">50 min</span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px">
+        <svg class="i" viewBox="0 0 20 20" aria-hidden="true" style="width: 18px; height: 18px; flex: 0 0 18px"><path d="M10 3l8 14H2z"></path><path d="M10 8v3.5M10 14.5v.3"></path></svg>
+        <span style="flex: 1; font-size: 14px; line-height: 1.35">Travel left 46 min: 4 min short. Reset the platform first, or shorten it.</span>
+      </div>
+      <button style="height: 40px; border-radius: 10px; border: 1.5px solid #ff5a4f; background: transparent; color: #ff5a4f; font: 600 15px/1 -apple-system, system-ui, sans-serif">Use 45 frames (45 min)</button>
+    </section>
+
+    <section aria-label="Checks" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px">
+      <span class="ok"><svg class="i" viewBox="0 0 20 20" aria-hidden="true" style="width: 16px; height: 16px"><path d="M4 10l4 4 8-8"></path></svg>Ekos connected</span>
+      <span class="ok"><svg class="i" viewBox="0 0 20 20" aria-hidden="true" style="width: 16px; height: 16px"><path d="M4 10l4 4 8-8"></path></svg>Camera free</span>
+      <span class="ok"><svg class="i" viewBox="0 0 20 20" aria-hidden="true" style="width: 16px; height: 16px"><path d="M4 10l4 4 8-8"></path></svg>PHD2 guiding</span>
+      <span class="ok"><svg class="i" viewBox="0 0 20 20" aria-hidden="true" style="width: 16px; height: 16px"><path d="M4 10l4 4 8-8"></path></svg>SSD 450 GB free</span>
+    </section>
+
+    <a class="btn" href="ImageRunning.html">Start sequence</a>
+    <span class="mono" style="font-size: 11px; color: #ee2a22; text-align: center">saves a new file: ~/adp-sequences/M57_60s_x45.esq</span>
+  </main>
+
+  <nav class="tabs" aria-label="Sections">
+    <a class="tab" href="Main.html"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M15 12.5A6.5 6.5 0 017.5 5a6.5 6.5 0 107.5 7.5z"></path></svg>Tonight</a>
+    <a class="tab" href="AlignRunning.html"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"></circle><path d="M13 7l-2 4-4 2 2-4z"></path></svg>Align</a>
+    <a class="tab" href="Focus.html"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3"></circle><path d="M3 7V4a1 1 0 011-1h3M13 3h3a1 1 0 011 1v3M17 13v3a1 1 0 01-1 1h-3M7 17H4a1 1 0 01-1-1v-3"></path></svg>Focus</a>
+    <a class="tab on" href="ImageRunning.html" aria-current="page"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2"></rect><path d="M3 13l4-4 4 4 2-2 4 4"></path></svg>Image</a>
+    <a class="tab" href="Monitor.html"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="5" cy="10" r="1"></circle><circle cx="10" cy="10" r="1"></circle><circle cx="15" cy="10" r="1"></circle></svg>More</a>
+  </nav>
+</div>
+
+
+</body>
+</html>

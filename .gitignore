@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+._*
+.DS_Store
+# Toolkit outputs and caches stay out of the repo (data lives on the DragonSSD);
+# verification/ folders keep only their scripts.
+toolkit/stars/*/analysis/results/
+toolkit/stars/*/analysis/verification/**
+!toolkit/stars/*/analysis/verification/**/
+!toolkit/stars/*/analysis/verification/**/*.py
+toolkit/platform_controller/forecast_cache/

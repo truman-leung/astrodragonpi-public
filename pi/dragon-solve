@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Run the toolkit's platesolve_alignment.py CLI from the pinned local copy, with --site-gps support.
+set -euo pipefail
+
+ANALYSIS=${ADP_ANALYSIS:-/home/astronaut/astrodragonpi-toolkit/current/stars/2026-10-06/analysis}
+UV=$(command -v uv || echo /home/astronaut/.local/bin/uv)
+
+# Replace --site-gps with the --site-lat/--site-lon/--site-height flags from the current GPS fix.
+# --site-gps mixed with explicit --site-* flags is a usage error. Sets the global ARGS array.
+expand_site_gps() {
+    local -a args=()
+    local a has_gps=0 conflict=0
+    for a in "$@"; do
+        case "$a" in
+            --site-gps) has_gps=1 ;;
+            --site-lat|--site-lon|--site-height|--site-lat=*|--site-lon=*|--site-height=*) conflict=1; args+=("$a") ;;
+            *) args+=("$a") ;;
+        esac
+    done
+    if (( has_gps )); then
+        if (( conflict )); then
+            echo "use either --site-gps or --site-*" >&2
+            exit 2
+        fi
+        local out rc
+        out=$(dragon-gps) && rc=0 || rc=$?
+        if (( rc != 0 )); then
+            exit "$rc"
+        fi
+        local -a site_flags=()
+        read -r -a site_flags <<<"$out"
+        args+=("${site_flags[@]}")
+    fi
+    ARGS=("${args[@]}")
+}
+
+expand_site_gps "$@"
+
+if [[ ! -f "$ANALYSIS/platesolve_alignment.py" ]]; then
+    echo "error: no Pi toolkit at $ANALYSIS: run mac/dragon-sync.sh on the Mac" >&2
+    exit 1
+fi
+
+exec env PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg "$UV" run --offline --no-project --python 3.14 --managed-python \
+    --with numpy==2.5.3 --with astropy==8.0.1 python "$ANALYSIS/platesolve_alignment.py" "${ARGS[@]}"

@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Travel camera front-end (alpha): runs travel_cam.py in uv's own 3.14 environment so the
+# Pi needs no system OpenCV. Every argument passes through verbatim.
+# Test override: ADP_TRAVEL_SCRIPT (path to travel_cam.py).
+set -euo pipefail
+
+# Current pin: manylinux2014_aarch64 + manylinux_2_28_aarch64 cp37-abi3 wheels on PyPI,
+# works with numpy 2.5.3. Keep in sync with provision step 15.
+OPENCV_PIN=5.0.0.93
+NUMPY_PIN=2.5.3
+PILLOW_PIN=12.3.0
+
+UV=$(command -v uv || echo /home/astronaut/.local/bin/uv)
+INSTALLED=/usr/local/share/astrodragonpi/travel_cam.py
+SCRIPT=${ADP_TRAVEL_SCRIPT:-$INSTALLED}
+
+if [[ ! -f $SCRIPT ]]; then
+    # dev checkout: travel_cam.py next to this wrapper
+    here=$(cd -- "$(dirname -- "$0")" && pwd)
+    if [[ -f "$here/travel_cam.py" ]]; then
+        SCRIPT=$here/travel_cam.py
+    fi
+fi
+
+if [[ ! -f $SCRIPT ]]; then
+    echo "dragon-travel: travel_cam.py not found at $SCRIPT (set ADP_TRAVEL_SCRIPT)" >&2
+    exit 1
+fi
+if [[ ! -x $UV ]]; then
+    echo "dragon-travel: uv not found at $UV" >&2
+    exit 1
+fi
+
+export PYTHONDONTWRITEBYTECODE=1
+exec "$UV" run --offline --no-project --python 3.14 --managed-python \
+    --with "numpy==$NUMPY_PIN" --with "opencv-python-headless==$OPENCV_PIN" \
+    --with "pillow==$PILLOW_PIN" \
+    python "$SCRIPT" "$@"

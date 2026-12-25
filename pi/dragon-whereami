@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# Where am I? -- solve one FITS frame (or capture one 1 s frame first) and write the pointing to a new
+# validation/<date>_whereami_<label> output. The solve is pi/where_am_i.py (toolkit tp.solve_frame).
+# Test-only env overrides: ADP_TEMPLATE (where_am_i.py copy source, default the installed path),
+# ADP_VALIDATION (validation root), ADP_SSD_ROOT (SSD mount point), ADP_BUFFER (SD-card buffer root)
+# and ADP_CAPTURE_CMD (capture command, passed through to where_am_i.py).
+set -euo pipefail
+
+ANALYSIS=${ADP_ANALYSIS:-/home/astronaut/astrodragonpi-toolkit/current/stars/2026-10-06/analysis}
+TEMPLATE=${ADP_TEMPLATE:-/usr/local/share/astrodragonpi/where_am_i.py}
+SSD_ROOT=${ADP_SSD_ROOT:-/Volumes/DragonSSD}
+BUFFER_ROOT=${ADP_BUFFER:-$HOME/adp-buffer/Astrophotography}
+UV=$(command -v uv || echo /home/astronaut/.local/bin/uv)
+
+usage() {
+    echo "usage: dragon-whereami [<fits>] (--hint-ra H --hint-dec D [--radius-deg R] | --blind)" >&2
+    echo "       [--label NAME] [--json] [--name-check astrodmx|ekos]" >&2
+    echo "  no <fits>: capture one frame with dragon-capture whereami --frames 1 --bursts 1 --json" >&2
+    exit 2
+}
+
+# B1: a label becomes one path segment of the validation directory (<date>_whereami_<label>), so
+# reject anything that could leave the root before it is used to build a path.
+validate_label() {
+    local label=$1
+    if [[ -z $label ]]; then
+        echo "error: --label must not be empty" >&2
+        usage
+    fi
+    if [[ $label == */* || $label == *..* || $label == -* || $label == .* ]]; then
+        echo "error: --label must not contain '/', '..' or start with '-' or '.'" >&2
+        usage
+    fi
+    if [[ $label =~ [[:cntrl:]] ]]; then
+        echo "error: --label must not contain control characters" >&2
+        usage
+    fi
+}
+
+# Pick the validation root: ADP_VALIDATION wins; otherwise the SSD's validation/ when the DragonSSD
+# is an exfat mount with a writable tree; otherwise the SD-card buffer, said in one line on stderr.
+choose_validation_root() {
+    if [[ -n ${ADP_VALIDATION:-} ]]; then
+        VALIDATION_ROOT=$ADP_VALIDATION
+        return 0
+    fi
+    # A plain ls on the automount point attaches the SSD when it is plugged in.
+    ls "$SSD_ROOT" >/dev/null 2>&1 || true
+    local fst="" ssd_ok=0
+    if [[ -z ${ADP_SSD_ROOT:-} ]]; then
+        fst=$(findmnt --mountpoint "$SSD_ROOT" -n -o FSTYPE 2>/dev/null || true)
+        if grep -Eq '^[[:space:]]*exfat[[:space:]]*$' <<<"$fst"; then
+            ssd_ok=1
+        fi
+    else
+        ssd_ok=1
+    fi
+    if (( ssd_ok == 1 )) && [[ -d $SSD_ROOT/Astrophotography ]] \
+        && touch "$SSD_ROOT/Astrophotography/.astrodragonpi-write-test" 2>/dev/null; then
+        rm -f "$SSD_ROOT/Astrophotography/.astrodragonpi-write-test" || true
+        VALIDATION_ROOT=$SSD_ROOT/Astrophotography/validation
+        return 0
+    fi
+    VALIDATION_ROOT=$BUFFER_ROOT/validation
+    printf 'SSD not attached: writing to the SD-card buffer %s; run dragon-offload when the SSD is back\n' "$VALIDATION_ROOT" >&2
+}
+
+RAW=""
+LABEL=""
+JSON_MODE=0
+declare -a PASS=()
+seen_raw=0
+while (( $# > 0 )); do
+    case "$1" in
+        -h|--help) usage ;;
+        --json) JSON_MODE=1; PASS+=("$1"); shift ;;
+        --label)
+            if (( $# < 2 )); then echo "missing value for --label" >&2; exit 2; fi
+            LABEL=$2; shift 2 ;;
+        --label=*) LABEL=${1#*=}; shift ;;
+        --hint-ra|--hint-dec|--radius-deg|--name-check)
+            if (( $# < 2 )); then echo "missing value for $1" >&2; exit 2; fi
+            PASS+=("$1" "$2"); shift 2 ;;
+        --hint-ra=*|--hint-dec=*|--radius-deg=*|--name-check=*)
+            PASS+=("$1"); shift ;;
+        -*)
+            PASS+=("$1"); shift ;;
+        *)
+            if (( seen_raw )); then
+                echo "one FITS file at most (got '$RAW' and '$1')" >&2
+                exit 2
+            fi
+            RAW=$1; seen_raw=1; shift ;;
+    esac
+done
+
+choose_validation_root
+
+if [[ ! -f "$ANALYSIS/tracking_platesolve.py" ]]; then
+    echo "error: no Pi toolkit at $ANALYSIS: run mac/dragon-sync.sh on the Mac" >&2
+    exit 1
+fi
+if [[ ! -f $TEMPLATE ]]; then
+    echo "error: where_am_i.py not found at $TEMPLATE (run provision.sh)" >&2
+    exit 1
+fi
+if [[ -n $RAW && ! -f $RAW ]]; then
+    echo "$RAW: not a file" >&2
+    exit 2
+fi
+
+# One output per tap: the date is the run date, the default label the wall-clock time (HHMMSS), so
+# two taps never share a directory and a repeated explicit label is refused, never overwritten.
+date_str=$(date +%F)
+if [[ -z $LABEL ]]; then
+    LABEL=$(date +%H%M%S)
+fi
+validate_label "$LABEL"
+OUT="$VALIDATION_ROOT/${date_str}_whereami_${LABEL}"
+if [[ -e $OUT || -L $OUT ]]; then
+    echo "refused: $OUT exists; pass --label <new name>" >&2
+    exit 2
+fi
+
+# B1: the parent must be the real validation root (a label with '/' or '..' is already rejected, so
+# this is the second lock on the same door), and OUT is created without -p so no ancestor is made.
+mkdir -p "$VALIDATION_ROOT"
+if [[ $(realpath -- "$(dirname -- "$OUT")") != "$(realpath -- "$VALIDATION_ROOT")" ]]; then
+    echo "error: label $LABEL would leave the validation root $VALIDATION_ROOT" >&2
+    usage
+fi
+mkdir -- "$OUT"
+mkdir -- "$OUT/scripts"
+CREATED_OUT=1
+cp "$TEMPLATE" "$OUT/scripts/"
+
+# The Python command line is built as an array and PASS is appended with an index loop:
+# `"${PASS[@]}"` on an empty array is an unbound-variable error under `set -u` on macOS bash 3.2
+# (the Pi's bash 5 is fine either way, but a Mac smoke test runs this wrapper too).
+declare -a CMD=("$UV" run --offline --no-project --python 3.14 --managed-python
+                --with numpy==2.5.3 --with astropy==8.0.1
+                python "$OUT/scripts/where_am_i.py")
+if [[ -n $RAW ]]; then
+    CMD+=("$RAW")
+fi
+for (( i = 0; i < ${#PASS[@]}; i++ )); do
+    CMD+=("${PASS[i]}")
+done
+
+# The exit status comes from where_am_i.py (PIPESTATUS[0]); tee only logs the console.
+rc=0
+set +e
+PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg PYTHONUNBUFFERED=1 ADP_ANALYSIS="$ANALYSIS" ADP_OUTPUT="$OUT" \
+    "${CMD[@]}" | tee "$OUT/console.txt"
+rc=${PIPESTATUS[0]}
+set -e
+
+if (( rc == 2 )) && [[ ! -e "$OUT/whereami.json" && ! -e "$OUT/solves" ]] && [[ ${CREATED_OUT:-0} == 1 ]]; then
+    rm -rf "$OUT"
+    echo "removed $OUT (nothing captured or solved); fix the arguments and rerun" >&2
+    exit "$rc"
+fi
+if [[ -f "$OUT/whereami.json" ]]; then
+    # With --json the app reads the last stdout line, so the pointer goes to stderr and the JSON
+    # (printed by where_am_i.py) stays last on stdout.
+    if (( JSON_MODE )); then
+        echo "whereami: $OUT/whereami.json" >&2
+    else
+        echo "whereami: $OUT/whereami.json"
+    fi
+else
+    echo "no whereami.json written; see $OUT/console.txt" >&2
+fi
+exit "$rc"

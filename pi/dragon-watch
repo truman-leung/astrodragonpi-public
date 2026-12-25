@@ -1,0 +1,197 @@
+#!/usr/bin/env bash
+# Watch an AstroDMx capture folder while AstroDMx timelapses short bursts, solve each burst with the
+# toolkit's polar_watch.py and print one base move per burst. Output goes to a new validation dir.
+# The watch dir is the AstroDMx folder AstroDMx writes into; pressing Enter in this terminal marks a
+# base move (stdout is tee'd, stdin stays the terminal). --marks-file FILE (passed through to
+# polar_watch.py) takes the same marks as `slew`/`move` lines from a file the web app writes.
+# Test-only env overrides: ADP_ANALYSIS (toolkit dir), ADP_VALIDATION (validation root override),
+# ADP_SSD_ROOT (SSD mount point) and ADP_BUFFER (SD-card buffer root).
+set -euo pipefail
+
+ANALYSIS=${ADP_ANALYSIS:-/home/astronaut/astrodragonpi-toolkit/current/stars/2026-10-06/analysis}
+SSD_ROOT=${ADP_SSD_ROOT:-/Volumes/DragonSSD}
+BUFFER_ROOT=${ADP_BUFFER:-$HOME/adp-buffer/Astrophotography}
+UV=$(command -v uv || echo /home/astronaut/.local/bin/uv)
+
+# Pick the validation root: ADP_VALIDATION wins; otherwise the SSD's validation/ when the DragonSSD
+# is an exfat mount with a writable tree; otherwise the SD-card buffer, said in one line on stderr.
+choose_validation_root() {
+    if [[ -n ${ADP_VALIDATION:-} ]]; then
+        VALIDATION_ROOT=$ADP_VALIDATION
+        return 0
+    fi
+    # A plain ls on the automount point attaches the SSD when it is plugged in.
+    ls "$SSD_ROOT" >/dev/null 2>&1 || true
+    local fst="" ssd_ok=0
+    if [[ -z ${ADP_SSD_ROOT:-} ]]; then
+        fst=$(findmnt --mountpoint "$SSD_ROOT" -n -o FSTYPE 2>/dev/null || true)
+        if grep -Eq '^[[:space:]]*exfat[[:space:]]*$' <<<"$fst"; then
+            ssd_ok=1
+        fi
+    else
+        ssd_ok=1
+    fi
+    if (( ssd_ok == 1 )) && [[ -d $SSD_ROOT/Astrophotography ]] \
+        && touch "$SSD_ROOT/Astrophotography/.astrodragonpi-write-test" 2>/dev/null; then
+        rm -f "$SSD_ROOT/Astrophotography/.astrodragonpi-write-test" || true
+        VALIDATION_ROOT=$SSD_ROOT/Astrophotography/validation
+        return 0
+    fi
+    VALIDATION_ROOT=$BUFFER_ROOT/validation
+    printf 'SSD not attached: writing to the SD-card buffer %s; run dragon-offload when the SSD is back\n' "$VALIDATION_ROOT" >&2
+}
+
+usage() {
+    echo "usage: dragon-watch <watch_dir> [--label NAME] [--site-gps | --site-lat X --site-lon Y]" >&2
+    echo "       [any other polar_watch.py flag: --once --poll-s --max-frames --hint-ra --hint-dec" >&2
+    echo "        --marks-file FILE --move-at/--slew-at ...]" >&2
+    exit 2
+}
+
+# B1: a label becomes one path segment of the validation directory (<date>_polarwatch_<label>), so
+# reject anything that could leave the root before it is used to build a path.
+validate_label() {
+    local label=$1
+    if [[ -z $label ]]; then
+        echo "error: --label must not be empty" >&2
+        usage
+    fi
+    if [[ $label == */* || $label == *..* || $label == -* || $label == .* ]]; then
+        echo "error: --label must not contain '/', '..' or start with '-' or '.'" >&2
+        usage
+    fi
+    if [[ $label =~ [[:cntrl:]] ]]; then
+        echo "error: --label must not contain control characters" >&2
+        usage
+    fi
+}
+
+# Replace --site-gps with --site-lat/--site-lon from the current GPS fix. polar_watch.py has no
+# --site-height, so the GPS height is dropped. --site-gps with explicit --site-* is a usage error.
+# Sets the global ARGS array.
+expand_site_gps() {
+    local -a args=()
+    local a has_gps=0 conflict=0
+    for a in "$@"; do
+        case "$a" in
+            --site-gps) has_gps=1 ;;
+            --site-lat|--site-lon|--site-lat=*|--site-lon=*) conflict=1; args+=("$a") ;;
+            *) args+=("$a") ;;
+        esac
+    done
+    if (( has_gps )); then
+        if (( conflict )); then
+            echo "use either --site-gps or --site-*" >&2
+            exit 2
+        fi
+        local out rc
+        out=$(dragon-gps) && rc=0 || rc=$?
+        if (( rc != 0 )); then
+            exit "$rc"
+        fi
+        # dragon-gps prints --site-lat X --site-lon Y --site-height Z; drop the height pair.
+        local -a fix=()
+        read -r -a fix <<<"$out"
+        local i=0
+        while (( i < ${#fix[@]} )); do
+            case "${fix[i]}" in
+                --site-height) i=$((i + 2)) ;;
+                *) args+=("${fix[i]}"); i=$((i + 1)) ;;
+            esac
+        done
+    fi
+    ARGS=(${args[@]+"${args[@]}"})
+}
+
+# Pull --label out and reject the flags the wrapper owns; every other argument passes through to
+# polar_watch.py verbatim, so new polar_watch.py flags need no wrapper change.
+LABEL=""
+declare -a args=()
+while (( $# > 0 )); do
+    case "$1" in
+        --label)
+            if (( $# < 2 )); then echo "missing value for --label" >&2; exit 2; fi
+            LABEL=$2; shift 2 ;;
+        --label=*) LABEL=${1#*=}; shift ;;
+        --site-height|--site-height=*)
+            echo "polar_watch takes no --site-height" >&2; exit 2 ;;
+        --watch|--output|--watch=*|--output=*)
+            echo "the wrapper supplies --watch and --output" >&2; exit 2 ;;
+        *) args+=("$1"); shift ;;
+    esac
+done
+
+# The first positional argument is the watch dir (`dragon-watch <watch_dir> [flags]`); the rest
+# pass through verbatim, so any polar_watch.py flag (including new ones) is accepted unchanged.
+declare -a PASS=()
+WATCH_DIR=""
+for a in ${args[@]+"${args[@]}"}; do
+    if [[ -z $WATCH_DIR && $a != -* ]]; then
+        WATCH_DIR=$a
+        continue
+    fi
+    PASS+=("$a")
+done
+
+if [[ -z $WATCH_DIR ]]; then
+    usage
+fi
+if [[ ! -d $WATCH_DIR ]]; then
+    echo "$WATCH_DIR: not a directory" >&2
+    exit 2
+fi
+
+expand_site_gps ${PASS[@]+"${PASS[@]}"}
+PASS=(${ARGS[@]+"${ARGS[@]}"})
+choose_validation_root
+
+if [[ ! -f "$ANALYSIS/polar_watch.py" ]]; then
+    echo "error: no Pi toolkit at $ANALYSIS: run mac/dragon-sync.sh on the Mac" >&2
+    exit 1
+fi
+
+# Resolve first so relative paths still yield the AstroDMx date folder and label.
+WATCH_DIR=$(realpath -- "$WATCH_DIR")
+parent=$(basename -- "$(dirname -- "$WATCH_DIR")")
+if [[ $parent =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+    date_str=$parent
+else
+    date_str=$(date +%F)
+fi
+if [[ -z $LABEL ]]; then
+    LABEL=$(basename -- "$WATCH_DIR")
+fi
+validate_label "$LABEL"
+OUT="$VALIDATION_ROOT/${date_str}_polarwatch_${LABEL}"
+if [[ -e $OUT || -L $OUT ]]; then
+    echo "refused: $OUT exists; pass --label <new name>" >&2
+    exit 2
+fi
+
+# polar_watch.py refuses an existing --output, so tee the console to a temp file and move it into the
+# output directory once polar_watch.py has created it.
+mkdir -p "$VALIDATION_ROOT"
+# B1: the parent of OUT must be the real validation root (the label itself is already validated).
+if [[ $(realpath -- "$(dirname -- "$OUT")") != "$(realpath -- "$VALIDATION_ROOT")" ]]; then
+    echo "error: label $LABEL would leave the validation root $VALIDATION_ROOT" >&2
+    usage
+fi
+tmp_log=$(mktemp "${TMPDIR:-/tmp}/astrodragonpi-polar-watch.XXXXXX")
+trap 'rm -f "$tmp_log"' EXIT
+
+# The exit status comes from polar_watch.py (PIPESTATUS[0]); tee only logs the console.
+rc=0
+set +e
+PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg PYTHONUNBUFFERED=1 ADP_ANALYSIS="$ANALYSIS" \
+    "$UV" run --offline --no-project --python 3.14 --managed-python --with numpy==2.5.3 --with astropy==8.0.1 \
+    python "$ANALYSIS/polar_watch.py" --watch "$WATCH_DIR" --output "$OUT" ${PASS[@]+"${PASS[@]}"} | tee "$tmp_log"
+rc=${PIPESTATUS[0]}
+set -e
+
+if [[ -d $OUT ]]; then
+    cp "$tmp_log" "$OUT/console.txt"
+    echo "output: $OUT"
+else
+    echo "no output written; see the console above" >&2
+fi
+exit "$rc"

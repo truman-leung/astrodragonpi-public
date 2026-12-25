@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ADP More</title>
+
+</head>
+<body>
+
+
+<style>
+body{margin:0;background:#000}
+.app{font-family:-apple-system,"SF Pro Text",system-ui,sans-serif;color:#ff5a4f;-webkit-font-smoothing:antialiased}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-variant-numeric:tabular-nums}
+.strip{display:flex;gap:6px;padding:8px 16px;border-bottom:1px solid #3d0c10}
+.chip{display:flex;align-items:center;gap:5px;height:30px;padding:0 9px;border:1px solid #4a1015;border-radius:15px;font:600 13px/1 ui-monospace,"SF Mono",Menlo,monospace;color:#ff5a4f;white-space:nowrap}
+.chip svg{width:15px;height:15px}
+.chip.fail{background:#ff5a4f;color:#000;border-color:#ff5a4f}
+.card{background:#120304;border:1px solid #3d0c10;border-radius:14px;padding:14px}
+.lbl{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#ee2a22;font-weight:600}
+.hub{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:6px;height:64px;padding:0 12px;border-radius:12px;border:1px solid #4a1015;background:#120304;color:#ff5a4f;text-decoration:none;font-size:14px;font-weight:700;box-sizing:border-box}
+.hub svg{width:20px;height:20px}
+.tabs{position:absolute;left:0;right:0;bottom:0;height:84px;box-sizing:border-box;padding-bottom:30px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid #3d0c10;background:#000}
+.tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:#ee2a22;text-decoration:none;font-size:11px;font-weight:600;border-top:3px solid transparent}
+.tab.on{color:#ff5a4f;border-top-color:#ff5a4f}
+.tab svg{width:24px;height:24px}
+svg.i{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+a{color:#ff5a4f}a:hover{color:#ff8a80}
+</style>
+
+<div class="app" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #000; padding-top: 50px; box-sizing: border-box">
+  <header class="strip" aria-label="Status">
+    <div class="chip"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10l4 4 8-8"></path></svg>Clock</div>
+    <div class="chip fail"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 3a2 2 0 014 0v8.5a4 4 0 11-4 0z"></path></svg>78.4°</div>
+    <div class="chip"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="5" width="16" height="10" rx="2"></rect><path d="M6 11h.01"></path></svg>449 GB</div>
+    <div class="chip"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="11" r="6"></circle><path d="M10 8v3l2 1M8 2h4"></path></svg>29:15</div>
+  </header>
+
+  <div role="alert" style="display: flex; align-items: center; gap: 10px; margin: 10px 16px 0; padding: 10px 12px; border-radius: 12px; background: #ff5a4f; color: #000">
+    <svg class="i" viewBox="0 0 20 20" aria-hidden="true" style="width: 22px; height: 22px; flex: 0 0 22px"><path d="M8 3a2 2 0 014 0v8.5a4 4 0 11-4 0z"></path></svg>
+    <div style="flex: 1; display: flex; flex-direction: column; gap: 2px">
+      <span style="font-size: 15px; font-weight: 800">Pi is hot: 78.4 °C</span>
+      <span style="font-size: 13px; font-weight: 600">Throttling possible. Stop live view if it is running.</span>
+    </div>
+    <button aria-label="Dismiss alert" style="width: 44px; height: 44px; border: 0; background: transparent; color: #000; display: flex; align-items: center; justify-content: center">
+      <svg class="i" viewBox="0 0 20 20" aria-hidden="true" style="width: 20px; height: 20px"><path d="M5 5l10 10M15 5L5 15"></path></svg>
+    </button>
+  </div>
+
+  <main style="padding: 10px 16px; display: flex; flex-direction: column; gap: 10px">
+    <h1 style="margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -0.01em">More</h1>
+
+    <nav aria-label="More screens" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px">
+      <a class="hub" href="Mount.html"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14M6 7l-3 3 3 3M14 7l3 3-3 3"></path></svg>Mount</a>
+      <a class="hub" href="Guide.html"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6"></circle><path d="M10 2v4M10 14v4M2 10h4M14 10h4"></path></svg>Guide</a>
+      <a class="hub" href="Jobs.html"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12M4 10h12M4 15h8"></path></svg>Jobs</a>
+      <a class="hub" href="EndOfNight.html"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v7"></path><path d="M6 5.5a6 6 0 108 0"></path></svg>End</a>
+    </nav>
+
+    <section class="card" style="display: flex; flex-direction: column; gap: 8px; padding: 12px 14px">
+      <div style="display: flex; justify-content: space-between; align-items: baseline">
+        <span class="lbl">CPU · last hour</span>
+        <span class="mono" style="font-size: 22px; font-weight: 700">78.4 °C</span>
+      </div>
+      <svg viewBox="0 0 326 64" width="326" height="64" role="img" aria-label="CPU temperature over the last hour rising from 68 to 78.4 degrees, crossing the 78 degree warning line">
+        <line x1="0" y1="12" x2="326" y2="12" stroke="#ee2a22" stroke-width="1" stroke-dasharray="4 4"></line>
+        <text x="2" y="9" fill="#ee2a22" font-size="10" font-family="ui-monospace, Menlo, monospace">78 warn</text>
+        <polyline fill="none" stroke="#ff5a4f" stroke-width="2" stroke-linejoin="round" points="0,54 27,52 54,50 81,47 108,44 135,40 162,36 189,30 216,26 243,22 270,18 297,14 326,10"></polyline>
+      </svg>
+      <span class="mono" style="font-size: 12px; color: #ee2a22">throttled 0x80000 · soft limit active</span>
+    </section>
+
+    <section class="card" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 12px 14px">
+      <div style="display: flex; flex-direction: column; gap: 2px">
+        <span class="lbl">SSD</span>
+        <span class="mono" style="font-size: 20px; font-weight: 700">449 GB free</span>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 2px">
+        <span class="lbl">SD buffer</span>
+        <span class="mono" style="font-size: 20px; font-weight: 700">empty</span>
+      </div>
+    </section>
+
+    <section aria-label="Alerts" style="display: flex; flex-direction: column; gap: 0">
+      <span class="lbl" style="padding-bottom: 6px">Alerts</span>
+      <div style="display: flex; gap: 10px; padding: 9px 0; border-top: 1px solid #3d0c10; font-size: 14px">
+        <span class="mono" style="flex: 0 0 44px; color: #ee2a22">22:43</span><span>Pi is hot: 78.4 °C</span>
+      </div>
+      <div style="display: flex; gap: 10px; padding: 9px 0; border-top: 1px solid #3d0c10; font-size: 14px">
+        <span class="mono" style="flex: 0 0 44px; color: #ee2a22">22:15</span><span>Travel: 60 min since reset</span>
+      </div>
+      <div style="display: flex; gap: 10px; padding: 9px 0; border-top: 1px solid #3d0c10; font-size: 14px">
+        <span class="mono" style="flex: 0 0 44px; color: #ee2a22">21:58</span><span>PHD2: star lost, guiding resumed</span>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabs" aria-label="Sections">
+    <a class="tab" href="Main.html"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M15 12.5A6.5 6.5 0 017.5 5a6.5 6.5 0 107.5 7.5z"></path></svg>Tonight</a>
+    <a class="tab" href="AlignRunning.html"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"></circle><path d="M13 7l-2 4-4 2 2-4z"></path></svg>Align</a>
+    <a class="tab" href="Focus.html"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3"></circle><path d="M3 7V4a1 1 0 011-1h3M13 3h3a1 1 0 011 1v3M17 13v3a1 1 0 01-1 1h-3M7 17H4a1 1 0 01-1-1v-3"></path></svg>Focus</a>
+    <a class="tab" href="ImageRunning.html"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2"></rect><path d="M3 13l4-4 4 4 2-2 4 4"></path></svg>Image</a>
+    <a class="tab on" href="Monitor.html" aria-current="page"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><circle cx="5" cy="10" r="1"></circle><circle cx="10" cy="10" r="1"></circle><circle cx="15" cy="10" r="1"></circle></svg>More</a>
+  </nav>
+</div>
+
+
+</body>
+</html>

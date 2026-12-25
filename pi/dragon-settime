@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if (( EUID != 0 )); then
+  echo "run with sudo" >&2
+  exit 1
+fi
+
+# A blank argument (e.g. an empty Shortcut variable) would make GNU date return today's midnight.
+if [[ $# -ne 1 || -z ${1//[[:space:]]/} ]]; then
+  echo "usage: dragon-settime <unix-epoch-seconds | date-parsable string>" >&2
+  exit 2
+fi
+
+if [[ $1 =~ ^[0-9]+$ ]]; then
+  epoch=$(date -u -d "@$1" +%s 2>/dev/null) || epoch=""
+else
+  epoch=$(date -u -d "$1" +%s 2>/dev/null) || epoch=""
+fi
+
+if [[ -z $epoch || ! $epoch =~ ^[0-9]+$ ]]; then
+  echo "error: could not parse '$1' as a time (pass epoch seconds or an ISO 8601 timestamp)" >&2
+  exit 2
+fi
+
+# 1767225600 = 2026-01-01T00:00:00Z. Anything older means the parse produced garbage.
+if (( epoch < 1767225600 )); then
+  echo "error: '$1' resolves to $(date -u -d "@$epoch" '+%Y-%m-%dT%H:%M:%SZ'), which is before 2026-01-01; refusing to set the clock" >&2
+  exit 2
+fi
+
+mkdir -p /var/lib/astrodragonpi
+
+echo "before: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+# -s prints the new date itself; keep stdout to the two contract lines.
+if ! date -u -s "@$epoch" >/dev/null; then
+  echo "error: 'date -u -s' failed; the system clock was not set" >&2
+  exit 1
+fi
+
+echo "after: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+if [[ -e /dev/rtc0 ]]; then
+  if hwclock --systohc; then
+    touch /var/lib/astrodragonpi/rtc_written
+  else
+    echo "warning: 'hwclock --systohc' failed; the RTC was not updated" >&2
+  fi
+fi
+
+{
+  echo "boot_id=$(cat /proc/sys/kernel/random/boot_id)"
+  echo "epoch=$epoch"
+  echo "set_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+} > /var/lib/astrodragonpi/timesync

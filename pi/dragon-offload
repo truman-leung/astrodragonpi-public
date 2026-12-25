@@ -1,0 +1,261 @@
+#!/usr/bin/env bash
+# Offload the SD-card capture buffer to the DragonSSD: copy every buffer file to the same relative
+# path under <SSD>/Astrophotography, verify each copy by sha256, write a manifest into
+# <buffer>/.offloaded/<UTC>.sha256, and delete buffer files only after their SSD copy verified.
+# A differing SSD file is never overwritten: it is reported as a conflict and both copies are kept.
+# Each copy is written to <file>.adp-partial.<pid>, synced, verified and only then renamed (never over
+# an existing file), so a USB or power drop cannot leave a truncated file under the final name. The
+# next run removes the stale partials of the files it offloads. A truncated file left under its final
+# name by an older version stays a conflict: nothing here can tell it from a genuine one.
+# One run at a time per buffer: an flock on the buffer directory itself (no lock file to leave behind).
+# A buffer file modified in the last SETTLE_S seconds may still be open in a capture program: it is
+# skipped (kept in the buffer, not copied) so a half-written frame is never verified and deleted; a
+# file that changes while it is copied counts as a failure.
+# Test-only env overrides: ADP_SSD_ROOT (SSD mount point; skips the exfat-mount check), ADP_BUFFER and
+# ADP_OFFLOAD_SETTLE_S (the settle window in whole seconds, default 10).
+set -euo pipefail
+
+TREE=Astrophotography
+SSD_ROOT=${ADP_SSD_ROOT:-/Volumes/DragonSSD}
+SSD_TREE="$SSD_ROOT/$TREE"
+BUFFER=${ADP_BUFFER:-$HOME/adp-buffer/$TREE}
+BUFFER=${BUFFER%/}
+DRY_RUN=0
+KEEP=0
+SETTLE_S=${ADP_OFFLOAD_SETTLE_S:-10}
+[[ $SETTLE_S =~ ^[0-9]+$ ]] || SETTLE_S=10
+
+usage() {
+  echo "usage: dragon-offload [--dry-run] [--keep]" >&2
+  echo "       copies $BUFFER to $SSD_TREE (same relative paths), verifies every copy by" >&2
+  echo "       sha256 and writes <buffer>/.offloaded/<UTC>.sha256; verified buffer files are then" >&2
+  echo "       deleted. --keep: verify but delete nothing. --dry-run: print the plan, change nothing." >&2
+  echo "       A file modified in the last ${SETTLE_S} s is skipped (it may still be being written): rerun later." >&2
+  echo "       Exit: 0 ok, 1 SSD absent/not writable, another offload running or conflicts/copy failures, 2 usage." >&2
+  exit 2
+}
+
+while (( $# > 0 )); do
+  case "$1" in
+    --dry-run) DRY_RUN=1; shift ;;
+    --keep) KEEP=1; shift ;;
+    -h|--help) usage ;;
+    *) echo "unknown argument: $1" >&2; usage ;;
+  esac
+done
+
+# Refuse unless the SSD is attached (exfat) and the tree is writable. A plain ls on the automount
+# point attaches the SSD when it is plugged in. ADP_SSD_ROOT (tests) skips the exfat-mount check.
+ls "$SSD_ROOT" >/dev/null 2>&1 || true
+if [[ -z ${ADP_SSD_ROOT:-} ]]; then
+  fst=$(findmnt --mountpoint "$SSD_ROOT" -n -o FSTYPE 2>/dev/null || true)
+  if ! grep -Eq '^[[:space:]]*exfat[[:space:]]*$' <<<"$fst"; then
+    echo "error: SSD not attached (no exfat mount at $SSD_ROOT): plug the DragonSSD in and rerun" >&2
+    exit 1
+  fi
+fi
+ssd_writable=0
+if [[ -d $SSD_TREE ]] && touch "$SSD_TREE/.astrodragonpi-write-test" 2>/dev/null; then
+  ssd_writable=1
+elif (( ! DRY_RUN )) && mkdir -p "$SSD_TREE" 2>/dev/null && touch "$SSD_TREE/.astrodragonpi-write-test" 2>/dev/null; then
+  ssd_writable=1
+fi
+if (( ssd_writable == 0 )); then
+  echo "error: $SSD_TREE is not writable (uid/gid mount options or a dirty exfat filesystem?)" >&2
+  exit 1
+fi
+rm -f "$SSD_TREE/.astrodragonpi-write-test" || true
+
+if [[ ! -d $BUFFER ]]; then
+  echo "nothing to offload: $BUFFER does not exist (no captures in the SD buffer yet)"
+  exit 0
+fi
+
+# Before anything is read or cleaned up: a second run would see this run's partials as stale ones.
+if ! command -v flock >/dev/null 2>&1; then
+  echo "error: flock not found (util-linux): cannot make sure that no other dragon-offload is running" >&2
+  exit 1
+fi
+exec 9<"$BUFFER"
+flock -n 9 || { echo "error: another dragon-offload is running on $BUFFER: wait until it has finished" >&2; exit 1; }
+
+partial=""                # the copy in progress; removed on every exit, Ctrl-C and TERM included
+cleanup() { [[ -z $partial ]] || rm -f -- "$partial" || true; }
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+sha_of() { # the file's sha256, empty when it cannot be read
+  sha256sum -- "$1" | cut -d' ' -f1 || true
+}
+
+copied=0
+present=0
+conflicts=0
+failed=0
+skipped=0
+declare -a verified_rels=()
+declare -a manifest_lines=()
+manifest=""
+
+if (( DRY_RUN )); then
+  echo "dry-run: $BUFFER -> $SSD_TREE; nothing will be changed"
+else
+  echo "offloading $BUFFER -> $SSD_TREE"
+fi
+
+# Everything except .offloaded bookkeeping and AppleDouble junk; sorted for a stable manifest.
+while IFS= read -r -d '' f; do
+  rel=${f#"$BUFFER"/}
+  dst="$SSD_TREE/$rel"
+  # size + mtime before anything is read; a file that vanished meanwhile is simply not ours any more
+  src_before=$(stat -c '%s %Y' -- "$f" 2>/dev/null || true)
+  [[ -n $src_before ]] || continue
+  age=$(( $(date +%s) - ${src_before##* } ))
+  if (( age < SETTLE_S )); then
+    echo "skipped $rel: modified ${age} s ago, it may still be being written (buffer copy kept; rerun later)"
+    skipped=$((skipped + 1))
+    continue
+  fi
+  if [[ ! -f $dst ]] && (( DRY_RUN )); then
+    echo "would copy $rel"
+    copied=$((copied + 1))
+    continue
+  fi
+  if (( ! DRY_RUN )); then
+    for stale in "$dst".adp-partial.*; do
+      if [[ -f $stale && ${stale#"$dst".adp-partial.} =~ ^[0-9]+$ ]]; then rm -f -- "$stale" || true; fi
+    done
+  fi
+  if [[ ! -f $dst ]]; then
+    mkdir -p "$(dirname -- "$dst")"
+    partial="$dst.adp-partial.$$"
+    # sync FILE is an fsync: an I/O error that the page cache hides from cp shows up here
+    if ! cp -- "$f" "$partial" || ! sync -- "$partial"; then
+      rm -f -- "$partial" || true
+      partial=""
+      echo "error: could not copy $rel to $dst; buffer copy kept" >&2
+      failed=$((failed + 1))
+      continue
+    fi
+    touch -r "$f" "$partial" 2>/dev/null || true
+    src_sha=$(sha_of "$f")
+    dst_sha=$(sha_of "$partial")
+    src_after=$(stat -c '%s %Y' -- "$f" 2>/dev/null || true)
+    if [[ -z $src_sha || $src_sha != "$dst_sha" || $src_after != "$src_before" ]]; then
+      rm -f -- "$partial" || true
+      partial=""
+      echo "error: $rel: sha256 mismatch or the file changed during the copy (SSD copy removed, buffer copy kept); if a capture is still being written, rerun when it has finished" >&2
+      failed=$((failed + 1))
+      continue
+    fi
+    # exfat has no hard links; mv -n is an atomic no-replace rename there. Its exit status does not say
+    # whether it moved the file (that differs between coreutils versions), so look at the result.
+    if [[ ! -e $dst ]]; then mv -n -- "$partial" "$dst" || true; fi
+    if [[ ! -e $partial && -f $dst ]]; then
+      partial=""
+      echo "copied $rel"
+      copied=$((copied + 1))
+      manifest_lines+=("$src_sha  $rel")
+      verified_rels+=("$rel")
+      continue
+    fi
+    rm -f -- "$partial" || true
+    partial=""
+    if [[ ! -f $dst ]]; then
+      echo "error: could not copy $rel to $dst; buffer copy kept" >&2
+      failed=$((failed + 1))
+      continue
+    fi
+    # $dst appeared during the copy: judge it below like any file that was already there
+  fi
+  src_sha=$(sha_of "$f")
+  dst_sha=$(sha_of "$dst")
+  src_after=$(stat -c '%s %Y' -- "$f" 2>/dev/null || true)
+  if [[ $src_after != "$src_before" ]]; then
+    echo "error: $rel: the buffer file changed while it was compared with the SSD copy (both copies kept); if a capture is still being written, rerun when it has finished" >&2
+    failed=$((failed + 1))
+  elif [[ -z $src_sha || -z $dst_sha ]]; then
+    echo "error: $rel: could not read both copies to compare them; both copies kept" >&2
+    failed=$((failed + 1))
+  elif [[ $src_sha == "$dst_sha" ]]; then
+    present=$((present + 1))
+    manifest_lines+=("$src_sha  $rel")
+    verified_rels+=("$rel")
+  else
+    echo "conflict: $rel: $dst exists with a different sha256; both copies kept" >&2
+    conflicts=$((conflicts + 1))
+  fi
+done < <(find "$BUFFER" -type f -not -path "$BUFFER/.offloaded/*" -not -name '._*' -print0 | sort -z)
+
+if (( copied + present + conflicts + failed == 0 )); then
+  if (( skipped > 0 )); then
+    echo "nothing offloaded: $skipped recent files skipped (modified in the last $SETTLE_S s); rerun when the capture has finished"
+  else
+    echo "nothing to offload: no files in $BUFFER"
+  fi
+  exit 0
+fi
+
+deleted=0
+verified=$((copied + present))
+
+if (( ! DRY_RUN )); then
+  if (( ${#manifest_lines[@]} > 0 )); then
+    mkdir -p "$BUFFER/.offloaded"
+    stamp=$(date -u +%Y%m%dT%H%M%SZ)
+    manifest="$BUFFER/.offloaded/$stamp.sha256"
+    seq_no=1
+    while [[ -e $manifest ]]; do
+      manifest="$BUFFER/.offloaded/$stamp-$seq_no.sha256"
+      seq_no=$((seq_no + 1))
+    done
+    printf '%s\n' "${manifest_lines[@]}" > "$manifest"
+  fi
+  if (( ! KEEP )); then
+    # Only after every copy is verified: let the SSD writes settle, then delete the buffer copies.
+    sync
+    for rel in ${verified_rels[@]+"${verified_rels[@]}"}; do
+      # The SSD may have dropped out since the file was verified (a long run deletes only at the end).
+      if [[ ! -f $SSD_TREE/$rel ]] || ! sync -- "$SSD_TREE/$rel"; then
+        echo "error: the SSD copy of $rel can no longer be reached; buffer copy kept" >&2
+        failed=$((failed + 1))
+      elif rm -f -- "$BUFFER/$rel"; then
+        deleted=$((deleted + 1))
+      else
+        echo "error: could not remove $BUFFER/$rel (SSD copy verified); remove it by hand" >&2
+        failed=$((failed + 1))
+      fi
+    done
+    find "$BUFFER" -mindepth 1 -type d -empty -not -path "$BUFFER/.offloaded" -delete 2>/dev/null || true
+  fi
+fi
+
+if (( DRY_RUN )); then
+  if (( KEEP )); then
+    echo "dry-run: $copied would be copied, $present already on the SSD, $conflicts conflicts, $failed failed; --keep: nothing would be deleted; nothing changed"
+  else
+    echo "dry-run: $copied would be copied, $present already on the SSD, $conflicts conflicts, $failed failed; would delete $verified verified buffer files; nothing changed"
+  fi
+elif (( KEEP )); then
+  echo "summary: $verified files verified ($copied copied, $present already on the SSD); $verified buffer files kept (--keep)"
+else
+  echo "summary: $verified files verified ($copied copied, $present already on the SSD); $deleted buffer files deleted"
+fi
+if [[ -n $manifest ]]; then
+  echo "manifest: $manifest"
+fi
+if (( skipped > 0 )); then
+  echo "skipped: $skipped recent files left in the buffer (modified in the last $SETTLE_S s); rerun when the capture has finished"
+fi
+if (( conflicts > 0 )); then
+  echo "resolve the conflicts by hand: both the SSD and the buffer copy are untouched" >&2
+fi
+if (( failed > 0 )); then
+  echo "some files failed: see the errors above; the buffer copies are kept" >&2
+fi
+if (( conflicts > 0 || failed > 0 )); then
+  exit 1
+fi
+exit 0

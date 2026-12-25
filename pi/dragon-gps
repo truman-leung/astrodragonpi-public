@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Prints the plate-solve site flags for the current GPS 3D fix, one line on stdout.
+# 0 with a fix, 2 without one (message on stderr).
+
+out=""
+if systemctl is-active --quiet gpsd; then
+  # || true: timeout 124, a jq parse error or gpsd going away all mean "no fix".
+  out=$(timeout 10 gpspipe -w -n 30 2>/dev/null \
+    | jq -r 'select(.class=="TPV" and .mode==3 and (.lat|type)=="number" and (.lon|type)=="number" and ((.altMSL // .alt)|type)=="number") | "\(.lat) \(.lon) \(.altMSL // .alt)"' 2>/dev/null || true)
+fi
+
+# The TPV jq filter prints one "lat lon height" line per 3D fix; take only the first.
+# (No pipe to head: SIGPIPE would break pipefail.)
+num_re='^-?[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$'
+if read -r lat lon height extra <<<"$out" \
+  && [[ -n $lat && -n $lon && -n $height && -z $extra && $lat =~ $num_re && $lon =~ $num_re && $height =~ $num_re ]]; then
+  printf -- '--site-lat %s --site-lon %s --site-height %s\n' "$lat" "$lon" "$height"
+  echo "GPS 3D fix: $lat $lon $height m" >&2
+  exit 0
+fi
+
+echo "no GPS 3D fix (check cgps -s); pass --site-lat/--site-lon/--site-height, or omit them for the balcony default" >&2
+exit 2

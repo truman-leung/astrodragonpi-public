@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# dragon-refresh (astronaut, needs internet; run at home): refresh the cached Earth-rotation (IERS)
+# table that offline plate solving uses, then report the state the field solves will see. The current
+# toolkit accepts IERS predictions of any age (iers.conf.auto_max_age = None), so there is no hard
+# deadline; refreshing at home restores measured (not predicted) UT1 values.
+set -euo pipefail
+
+UV=$(command -v uv || echo /home/astronaut/.local/bin/uv)
+PROBE=${ADP_IERS_PROBE:-/usr/local/share/astrodragonpi/iers_expiry.py}
+
+out=$("$UV" run --no-project --python 3.14 --managed-python --with numpy==2.5.3 --with astropy==8.0.1 \
+  --upgrade-package astropy-iers-data python "$PROBE" 2>&1) || {
+  printf '%s\n' "$out" >&2
+  echo "refresh failed: needs internet (run at home)" >&2
+  exit 1
+}
+fetched=${out##*$'\n'}
+# Re-read the table exactly as the plate solvers do (--offline, no upgrade flag), so the report is what
+# a field solve will actually use, not just what was downloaded.
+used=$("$UV" run --offline --no-project --python 3.14 --managed-python --with numpy==2.5.3 \
+  --with astropy==8.0.1 python "$PROBE" 2>/dev/null || true)
+used=${used##*$'\n'}
+read -r version state until_date age_days <<<"$used"
+if [[ -z $until_date ]]; then
+  echo "refreshed ($fetched) but the offline environment cannot read the table" >&2
+  exit 1
+fi
+if [[ ${fetched%% *} != "$version" ]]; then
+  echo "warning: downloaded astropy-iers-data ${fetched%% *}, but offline solves still use $version" >&2
+fi
+if [[ $state == stale-ok ]]; then
+  echo "astropy-iers-data $version: offline plate solving continues on IERS predictions (last measured day $until_date, ${age_days:-?} days ago): no hard deadline, but run dragon-refresh at home to use measured values again"
+elif [[ $state == expired ]]; then
+  echo "astropy-iers-data $version (the newest available) already expired on $until_date: offline solving fails" >&2
+  exit 1
+else
+  echo "astropy-iers-data $version: offline plate solving works until $until_date (refresh again before then)"
+fi

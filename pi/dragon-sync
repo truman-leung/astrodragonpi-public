@@ -1,0 +1,275 @@
+#!/usr/bin/env bash
+# Install the toolkit pushed by mac/dragon-sync.sh (~/astrodragonpi-toolkit/incoming) as a new version,
+# self-test it, and switch.
+set -euo pipefail
+
+ROOT="$HOME/astrodragonpi-toolkit"
+LOCK="$ROOT/.lock"
+UV=$(command -v uv || echo /home/astronaut/.local/bin/uv)
+SELFTEST="${ADP_SELFTEST:-/usr/local/share/astrodragonpi/toolkit_selftest.py}"
+
+SOURCE=""
+CHECK_ONLY=0
+ROLLBACK=0
+GEOMETRY_FROM_SOURCE=0
+KEEP=3
+
+usage() {
+  echo "usage: dragon-sync [--from DIR] [--check] [--rollback] [--geometry-from-source] [--keep N]" >&2
+  exit 2
+}
+
+while (( $# > 0 )); do
+  case "$1" in
+    --from)
+      (( $# >= 2 )) || usage
+      SOURCE=$2; shift 2 ;;
+    --from=*) SOURCE=${1#*=}; shift ;;
+    --check) CHECK_ONLY=1; shift ;;
+    --rollback) ROLLBACK=1; shift ;;
+    --geometry-from-source) GEOMETRY_FROM_SOURCE=1; shift ;;
+    --keep)
+      (( $# >= 2 )) || usage
+      KEEP=$2; shift 2 ;;
+    --keep=*) KEEP=${1#*=}; shift ;;
+    -h|--help) usage ;;
+    *) echo "unknown argument: $1" >&2; usage ;;
+  esac
+done
+
+mkdir -p "$ROOT"
+exec 9>"$LOCK"
+flock -n 9 || { echo "error: another dragon-sync is running" >&2; exit 1; }
+
+# tp.GEOMETRY_PATH resolves to versions/<stamp>/platform_controller/platform_geometry.json (parents[3] of
+# the analysis module), so each version links that directory to the persisted copy in $ROOT.
+link_geometry() {
+  local d=$1
+  [[ -e "$d/platform_controller" || -L "$d/platform_controller" ]] || ln -s ../../platform_controller "$d/platform_controller"
+}
+
+# Rollback
+if (( ROLLBACK )); then
+  if [[ ! -L "$ROOT/current" ]]; then
+    echo "error: no current toolkit to roll back from" >&2
+    exit 1
+  fi
+  current=$(readlink "$ROOT/current")
+  current_stamp=$(basename "$current")
+  prev=""
+  for d in "$ROOT/versions"/*; do
+    [[ -d "$d" ]] || continue
+    bn=$(basename "$d")
+    if [[ "$bn" == "$current_stamp" ]]; then
+      break
+    fi
+    prev="$bn"
+  done
+  if [[ -z "$prev" ]]; then
+    echo "error: no previous version to roll back to" >&2
+    exit 1
+  fi
+  link_geometry "$ROOT/versions/$prev"
+  ln -sfn "versions/$prev" "$ROOT/current"
+  echo "rolled back to toolkit $prev"
+  exit 0
+fi
+
+# Source resolution: default is what mac/dragon-sync.sh last pushed
+if [[ -z "$SOURCE" ]]; then
+  SOURCE="$ROOT/incoming/analysis"
+  if [[ ! -d "$SOURCE" ]]; then
+    echo "error: no toolkit pushed yet: run mac/dragon-sync.sh on the Mac (or pass --from DIR)" >&2
+    exit 1
+  fi
+fi
+
+if [[ ! -d "$SOURCE" ]]; then
+  echo "error: source directory not found: $SOURCE" >&2
+  exit 1
+fi
+
+# Geometry source: sibling ../../../platform_controller/platform_geometry.json
+GEOMETRY_SRC=""
+candidate="$(cd "$SOURCE/../../.." && pwd)/platform_controller/platform_geometry.json"
+if [[ -f "$candidate" ]]; then
+  GEOMETRY_SRC="$candidate"
+else
+  candidate="$ROOT/incoming/platform_controller/platform_geometry.json"
+  if [[ -f "$candidate" ]]; then
+    GEOMETRY_SRC="$candidate"
+  fi
+fi
+
+# One sha256 line per installed module ("<hash>  ./name.py"), in a fixed order. LC_ALL=C is not
+# cosmetic: the caller's locale reorders the lines (glibc collation ignores '_' and '.', so
+# ./verify_oct05.py and ./verify_oct05_field.py swap places under the Pi's LANG=en_US.UTF-8, while
+# the Mac's push writes the file over ssh where LANG is unset), and the same file set then came out
+# as two different strings. The install path and --check share this function so both always agree.
+compute_manifest() {
+  local dir=$1
+  (cd "$dir" && find . -maxdepth 1 -name '*.py' ! -name 'test_*.py' -print0 \
+    | LC_ALL=C sort -z | LC_ALL=C xargs -0 sha256sum)
+}
+
+# Check mode
+if (( CHECK_ONLY )); then
+  if [[ ! -L "$ROOT/current" ]]; then
+    echo "no Pi toolkit yet"
+    exit 11
+  fi
+  current_dir="$ROOT/current"
+  current_manifest=$(cat "$current_dir/MANIFEST.sha256" 2>/dev/null || true)
+  source_manifest=$(compute_manifest "$SOURCE" 2>/dev/null || true)
+  # Compare file by file, never the two manifests as one string: line order, blank lines and
+  # duplicates carry no meaning, and comparing whole strings is what made an installed push report
+  # "differs: 0 changed, 0 added, 0 removed" (a locale-dependent line order; see compute_manifest).
+  # A difference is a changed, added or removed module -- and the line names them.
+  changed=0; added=0; removed=0
+  changed_list=""; added_list=""; removed_list=""
+  # Whole-line fixed-string matches only: a path must never match as part of another one.
+  current_paths=$(sed 's/^[^ ]*  //' <<< "$current_manifest")
+  source_paths=$(sed 's/^[^ ]*  //' <<< "$source_manifest")
+  while IFS= read -r line; do
+    [[ -z "$line" ]] && continue
+    cur_file=${line#*  }
+    if ! grep -Fqx -- "$cur_file" <<< "$source_paths"; then
+      removed=$((removed + 1)); removed_list="$removed_list ${cur_file#./}"
+    elif ! grep -Fqx -- "$line" <<< "$source_manifest"; then
+      changed=$((changed + 1)); changed_list="$changed_list ${cur_file#./}"
+    fi
+  done <<< "$current_manifest"
+  while IFS= read -r line; do
+    [[ -z "$line" ]] && continue
+    src_file=${line#*  }
+    if ! grep -Fqx -- "$src_file" <<< "$current_paths"; then
+      added=$((added + 1)); added_list="$added_list ${src_file#./}"
+    fi
+  done <<< "$source_manifest"
+  if (( changed + added + removed == 0 )); then
+    echo "same"
+    exit 0
+  fi
+  detail=""
+  if (( changed )); then detail="$detail; changed$changed_list"; fi
+  if (( added )); then detail="$detail; added$added_list"; fi
+  if (( removed )); then detail="$detail; removed$removed_list"; fi
+  echo "differs: $changed changed, $added added, $removed removed:${detail#;}"
+  exit 10
+fi
+
+# Sync: build new version dir
+new_stamp=$(date -u +%Y%m%dT%H%M%SZ)
+new_dir="$ROOT/versions/$new_stamp"
+mkdir -p "$new_dir/stars/2026-10-06/analysis"
+for f in "$SOURCE"/*.py; do
+  [[ -e "$f" ]] || continue
+  bn=$(basename "$f")
+  [[ "$bn" == test_*.py ]] && continue
+  cp "$f" "$new_dir/stars/2026-10-06/analysis/"
+done
+
+compute_manifest "$new_dir/stars/2026-10-06/analysis" > "$new_dir/MANIFEST.sha256"
+echo "source: $SOURCE" > "$new_dir/SOURCE.txt"
+echo "time: $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$new_dir/SOURCE.txt"
+link_geometry "$new_dir"
+
+# Geometry
+PERSIST_GEOMETRY="$ROOT/platform_controller/platform_geometry.json"
+if [[ -n "$GEOMETRY_SRC" ]]; then
+  if [[ ! -f "$PERSIST_GEOMETRY" ]]; then
+    mkdir -p "$(dirname "$PERSIST_GEOMETRY")"
+    cp "$GEOMETRY_SRC" "$PERSIST_GEOMETRY"
+    echo "copied geometry from source"
+  elif ! cmp -s "$GEOMETRY_SRC" "$PERSIST_GEOMETRY"; then
+    echo "geometry differs:"
+    echo "  Pi: $(cat "$PERSIST_GEOMETRY")"
+    echo "  source: $(cat "$GEOMETRY_SRC")"
+    if (( GEOMETRY_FROM_SOURCE )); then
+      cp "$GEOMETRY_SRC" "$PERSIST_GEOMETRY"
+      echo "copied geometry from source"
+    else
+      echo "pass --geometry-from-source to take the Mac's"
+    fi
+  fi
+fi
+
+if [[ -L "$ROOT/current" ]]; then
+  current_stamp=$(basename "$(readlink "$ROOT/current")")
+  if cmp -s "$new_dir/MANIFEST.sha256" "$ROOT/current/MANIFEST.sha256"; then
+    link_geometry "$ROOT/versions/$current_stamp"
+    echo "already current ($current_stamp)"
+    rm -rf "$new_dir"
+    exit 0
+  fi
+fi
+
+# Fixture
+fixture_dir="$ROOT/selftest/north-align"
+if [[ ! -d "$fixture_dir" ]]; then
+  if [[ -d "$ROOT/incoming/selftest/north-align" ]]; then
+    mkdir -p "$ROOT/selftest"
+    cp -a "$ROOT/incoming/selftest/north-align" "$fixture_dir"
+    find "$fixture_dir" -name '._*' -delete
+  else
+    echo "error: self-test fixture missing (looked in $ROOT/incoming/selftest/north-align; mac/dragon-sync.sh pushes it)" >&2
+    rm -rf "$new_dir"
+    exit 1
+  fi
+fi
+
+# Self-test
+if [[ ! -f "$SELFTEST" ]]; then
+  echo "error: self-test script not found: $SELFTEST" >&2
+  rm -rf "$new_dir"
+  exit 1
+fi
+
+echo "running self-test..."
+if ! ADP_ANALYSIS="$new_dir/stars/2026-10-06/analysis" "$UV" run --offline --no-project --python 3.14 --managed-python --with numpy==2.5.3 --with astropy==8.0.1 python "$SELFTEST"; then
+  echo "self-test failed; keeping current toolkit" >&2
+  rm -rf "$new_dir"
+  exit 1
+fi
+
+# Switch atomically
+old_stamp=""
+if [[ -L "$ROOT/current" ]]; then
+  old_stamp=$(basename "$(readlink "$ROOT/current")")
+fi
+ln -sfn "versions/$new_stamp" "$ROOT/current"
+echo "toolkit $new_stamp active (was ${old_stamp:-none})"
+
+# Prune to newest N, never the current or previous
+versions_list=$(find "$ROOT/versions" -maxdepth 1 -mindepth 1 -type d -printf '%f\n' 2>/dev/null | sort)
+versions=()
+while IFS= read -r v; do
+  [[ -n "$v" ]] && versions+=("$v")
+done <<< "$versions_list"
+current_v=$(basename "$(readlink "$ROOT/current")")
+prev_v=""
+i=0
+while (( i < ${#versions[@]} )); do
+  if [[ "${versions[i]}" == "$current_v" ]]; then
+    if (( i > 0 )); then prev_v="${versions[i-1]}"; fi
+    break
+  fi
+  i=$((i + 1))
+done
+keep_list=""
+total=${#versions[@]}
+start=$((total - KEEP))
+if (( start < 0 )); then start=0; fi
+i=$start
+while (( i < total )); do
+  keep_list="$keep_list ${versions[i]}"
+  i=$((i + 1))
+done
+keep_list="$keep_list $current_v"
+[[ -n "$prev_v" ]] && keep_list="$keep_list $prev_v"
+for v in "${versions[@]}"; do
+  case " $keep_list " in
+    *" $v "*) ;;
+    *) rm -rf "$ROOT/versions/$v" ;;
+  esac
+done

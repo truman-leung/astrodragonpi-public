@@ -1,0 +1,12 @@
+# E4 (OnStepX) = CH340 1a86:7523, verified on the real Pi 2026-11-07 (/dev/onstep -> ttyUSB0).
+# vid:pid matching keeps it port-independent; the chip exposes no unique serial (ID_SERIAL=1a86_USB_Serial),
+# so a second CH340 on the same Pi would be ambiguous - use /dev/serial/by-id/ or ID_PATH then.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", SYMLINK+="onstep", GROUP="uucp", MODE="0660"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1546", ATTRS{idProduct}=="01a[78]", SYMLINK+="gps0", GROUP="uucp", MODE="0660"
+# Travel camera (alpha): the red LED on GPIO17 is driven by the libgpiod CLI as astronaut (uucp).
+# The camera's /dev/video*, /dev/media* are group video (astronaut is in video on AstroArch), but libcamera
+# also allocates frame buffers from /dev/dma_heap/*, which AstroArch leaves root-only (cam as astronaut:
+# "Could not open any dma-buf provider", "Failed to register camera ov5647: -12"; seen 2026-10-25).
+# Same rule as Raspberry Pi OS:
+SUBSYSTEM=="dma_heap", GROUP="video", MODE="0660"
+SUBSYSTEM=="gpio", KERNEL=="gpiochip*", GROUP="uucp", MODE="0660"

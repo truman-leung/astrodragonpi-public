@@ -1,0 +1,618 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Field preflight. Exit 0 when there is no FAIL, 1 otherwise (2 on a bad argument).
+# --json prints one JSON object {checks:[{status,check,detail}], exit_code} instead of the text lines
+# (the app parses that; the text lines themselves are unchanged); --only CHECK[,CHECK...] runs a
+# subset of the checks in both modes.
+
+# USB identity of the two cameras. Measured on the real Pi 2026-11-07: SV705C = f266:9a0a
+# (product string "SVBONY SV705C"), ASI120MM Mini = 03c3:120c. Both are vid:pid matches, so they do
+# not depend on which port or hub the device is on; the product string is kept as a fallback for a
+# SVBONY unit that enumerates with different IDs.
+SVBONY_USB_MATCH='svbony|f266:9a0a'
+ZWO_USB_MATCH='03c3:'
+MIN_FREE_GB=50
+MIN_ROOT_GB=3
+STATE_DIR=${ADP_STATE_DIR:-/var/lib/astrodragonpi}                # ADP_STATE_DIR is a test override
+RTC_DEV=${ADP_RTC_DEV:-/dev/rtc0}                                 # ADP_RTC_DEV is a test override
+RTC_SINCE=${ADP_RTC_SINCE:-/sys/class/rtc/rtc0/since_epoch}       # ADP_RTC_SINCE is a test override
+TRAVEL_CAL=${ADP_TRAVEL_CAL:-$HOME/.config/astrodragonpi/travel_calibration.json}
+TRAVEL_TIMEOUT_S=30
+UV=${UV:-$(command -v uv || echo /home/astronaut/.local/bin/uv)}
+SSD_MOUNT=${ADP_SSD_ROOT:-/Volumes/DragonSSD}                     # ADP_SSD_ROOT is a test override
+BUFFER=${ADP_BUFFER:-$HOME/adp-buffer/Astrophotography}           # SD-card buffer (ADP_BUFFER: tests)
+# Buffer-hours estimate: one SV705C 1 s RAW16 sub ≈ 16.8 MB (bench check V5). Typical: an Ekos sequence at
+# one sub per minute (≈ 1 GB/h); worst case: one sub per second (≈ 60 GB/h).
+SUB_MB=16.8
+IERS_PROBE=${ADP_IERS_PROBE:-/usr/local/share/astrodragonpi/iers_expiry.py}
+IERS_WARN_DAYS=14  # old toolkit only: warn this long before the cached IERS table stops serving frames
+IERS_STALE_WARN_DAYS=60  # auto_max_age None: predictions are accepted, so only nag about a very old table
+USB_SYSFS=${ADP_USB_SYSFS:-/sys/bus/usb/devices}                 # ADP_USB_SYSFS is a test override
+USB_KERNEL_LOG=${ADP_USB_KERNEL_LOG:-}                            # test override: a file instead of journalctl -k
+
+# Checks in run order: the text lines and the --json objects come out in this order, and --only picks
+# from the same names. Hardware-optional or alpha checks must never FAIL (see AGENTS.md).
+CHECK_LIST="clock hotspot power usb e4 guide_cam main_cam main_cam_link ssd swap rootfs platesolve toolkit travel rtc gps"
+
+JSON=0
+ONLY=""
+ONLY_LIST=""
+STATUS_ROWS=""
+
+usage() {
+  cat >&2 <<EOF
+usage: dragon-preflight [--json] [--only CHECK[,CHECK...]]
+  --json  print one JSON object {checks:[{status,check,detail}], exit_code} instead of the lines
+  --only  run only these checks (default: all)
+checks: $CHECK_LIST
+EOF
+  exit 2
+}
+
+while (( $# > 0 )); do
+  case $1 in
+    --json) JSON=1; shift ;;
+    --only)
+      if (( $# < 2 )); then
+        printf 'error: --only needs a value\n' >&2
+        usage
+      fi
+      ONLY=$2
+      shift 2
+      ;;
+    --only=*) ONLY=${1#--only=}; shift ;;
+    -h|--help) usage ;;
+    *) printf 'error: unknown argument %s\n' "$1" >&2; usage ;;
+  esac
+done
+
+if [[ -n $ONLY ]]; then
+  IFS=',' read -r -a only_names <<<"$ONLY"
+  for only_name in "${only_names[@]}"; do
+    only_name=${only_name//[[:space:]]/}
+    [[ -n $only_name ]] || continue
+    if [[ " $CHECK_LIST " != *" $only_name "* ]]; then
+      printf 'error: unknown check %s\n' "$only_name" >&2
+      usage
+    fi
+    ONLY_LIST="$ONLY_LIST,$only_name"
+  done
+  ONLY_LIST="$ONLY_LIST,"
+  if [[ $ONLY_LIST == ',' ]]; then
+    printf 'error: --only needs at least one check name\n' >&2
+    usage
+  fi
+fi
+
+want() { # the check runs when no --only was given, or when --only named it
+  [[ -z $ONLY_LIST || $ONLY_LIST == *",$1,"* ]]
+}
+
+FAILS=0
+emit() { # <PASS|WARN|FAIL> <check> <detail>
+  # One line per check in both modes: a detail can quote a tool's multi-line output (findmnt prints
+  # two lines for an automount), so every control character becomes a space.
+  local detail=${3//[[:cntrl:]]/ }
+  if (( JSON == 1 )); then
+    STATUS_ROWS="$STATUS_ROWS$1"$'\t'"$2"$'\t'"$detail"$'\n'
+  else
+    printf '%s  %s: %s\n' "$1" "$2" "$detail"
+  fi
+  if [[ $1 == FAIL ]]; then
+    FAILS=$(( FAILS + 1 ))
+  fi
+}
+
+json_escape() { # emit() left no control characters, so escaping the backslash and the quote is enough
+  local s=$1
+  s=${s//\\/\\\\}
+  s=${s//\"/\\\"}
+  printf '%s' "$s"
+}
+
+print_json() { # <exit code>: one JSON object, no text lines (the app parses this)
+  local row status name detail sep=""
+  printf '{"checks":['
+  while IFS= read -r row; do
+    [[ -n $row ]] || continue
+    IFS=$'\t' read -r status name detail <<<"$row"
+    printf '%s{"status":"%s","check":"%s","detail":"%s"}' \
+      "$sep" "$(json_escape "$status")" "$(json_escape "$name")" "$(json_escape "$detail")"
+    sep=,
+  done <<<"$STATUS_ROWS"
+  printf '],"exit_code":%s}\n' "$1"
+}
+
+check_clock() { # chrony, else DS3231, else the manual sync state, else FAIL
+  local tracking refid rtc_since now delta bid set_at now_bid synced_epoch
+  tracking=$(chronyc -n tracking 2>/dev/null || true)
+  if grep -Eq '^Leap status *: Normal' <<<"$tracking"; then
+    refid=$(sed -n 's/^Reference ID *: *//p' <<<"$tracking")
+    emit PASS clock "synchronized, $refid"
+    return
+  fi
+  if [[ -e $RTC_DEV && -e $STATE_DIR/rtc_written && -r $RTC_SINCE ]]; then
+    rtc_since=$(cat "$RTC_SINCE" 2>/dev/null || true)
+    now=$(date +%s)
+    if [[ $rtc_since =~ ^[0-9]+$ ]]; then
+      if (( rtc_since > now )); then delta=$(( rtc_since - now )); else delta=$(( now - rtc_since )); fi
+      if (( delta <= 2 )); then
+        # A stopped chronyd is how the INDI GPSD driver's NTP-disable shows up (it runs before its
+        # saved config is loaded, 2026-11-17). The RTC keeps the time, but say so: never a quiet
+        # PASS "from DS3231" while NTP is off. WARN never fails (exit stays 0).
+        if ! systemctl is-active --quiet chronyd; then
+          emit WARN clock "chrony is off ($(systemctl is-active chronyd 2>/dev/null || true)): sudo timedatectl set-ntp true"
+          return
+        fi
+        emit PASS clock "from DS3231; GPS/NTP not synchronized yet"
+        return
+      fi
+    fi
+  fi
+  if [[ -r $STATE_DIR/timesync ]]; then
+    bid=$(sed -n 's/^boot_id=//p' "$STATE_DIR/timesync")
+    set_at=$(sed -n 's/^set_at=//p' "$STATE_DIR/timesync")
+    synced_epoch=$(sed -n 's/^epoch=//p' "$STATE_DIR/timesync")
+    now_bid=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)
+    now=$(date +%s)
+    if [[ -n $bid && $bid == "$now_bid" ]]; then
+      # The marker only proves a sync happened this boot; the clock can have been set back since.
+      # 1767225600 = 2026-01-01T00:00:00Z, the same floor dragon-settime enforces.
+      if [[ $synced_epoch =~ ^[0-9]+$ ]] && (( now >= synced_epoch && now >= 1767225600 )); then
+        emit PASS clock "manual sync at $set_at"
+        return
+      fi
+      emit FAIL clock "clock reads $(date -u +%Y-%m-%dT%H:%M:%SZ), behind the manual sync at $set_at: run time sync again (iPhone Shortcut or mac/dragon-timesync.sh)"
+      return
+    fi
+  fi
+  emit FAIL clock "run time sync (iPhone Shortcut or mac/dragon-timesync.sh)"
+}
+
+check_hotspot() { # WARN at most: the hotspot WPA2 password is the app's only lock (decision 1 #1)
+  if [[ -e $STATE_DIR/hotspot_psk_set ]]; then
+    emit PASS hotspot "not the AstroArch default (marker $STATE_DIR/hotspot_psk_set)"
+  else
+    emit WARN hotspot "default hotspot password: set a hotspot (AP) Wi-Fi password in provision step 12, or nmcli con modify <ap> wifi-sec.psk <password>"
+  fi
+}
+
+check_power() {
+  local out thr val
+  thr=""
+  if command -v vcgencmd >/dev/null 2>&1; then
+    out=$(vcgencmd get_throttled 2>/dev/null || true)
+    case $out in
+      throttled=*) thr=${out#throttled=} ;;
+    esac
+  fi
+  if [[ -z $thr && -r /sys/devices/platform/soc/soc:firmware/get_throttled ]]; then
+    thr=$(cat /sys/devices/platform/soc/soc:firmware/get_throttled 2>/dev/null || true)
+  fi
+  if [[ -z $thr ]]; then
+    emit WARN power "cannot read the throttled flags (no vcgencmd, no firmware sysfs)"
+    return
+  fi
+  if [[ $thr =~ ^0x[0-9a-fA-F]+$ ]]; then
+    val=$(( 16#${thr#0x} ))
+  elif [[ $thr =~ ^[0-9]+$ ]]; then
+    val=$(( 10#$thr ))
+  else
+    emit WARN power "unrecognised throttled value '$thr'"
+    return
+  fi
+  # get_throttled bits (Raspberry Pi firmware): 0/16 under-voltage now/since boot, 1/17 ARM frequency
+  # capped, 2/18 throttled, 3/19 soft temperature limit. Only under-voltage is a power fault; the rest
+  # are heat (first seen 2026-10-25 on this Pi: 0x80000 at ~72 C idle with no heatsink).
+  local temp="" reasons=()
+  if command -v vcgencmd >/dev/null 2>&1; then
+    temp=$(vcgencmd measure_temp 2>/dev/null || true)
+    temp=${temp#temp=}
+  fi
+  if (( val == 0 )); then
+    emit PASS power "$thr${temp:+, CPU $temp}"
+  elif (( val & 0x10001 )); then
+    emit FAIL power "$thr under-voltage${temp:+, CPU $temp}: check the Pi power bank and cable (Rev 1.1: no e-marked C-to-C cables)"
+  else
+    (( val & 0x2 || val & 0x20000 )) && reasons+=("frequency capped")
+    (( val & 0x4 || val & 0x40000 )) && reasons+=("throttled")
+    (( val & 0x8 || val & 0x80000 )) && reasons+=("soft temperature limit")
+    emit WARN power "$thr heat: ${reasons[*]:-unknown flags}${temp:+, CPU $temp} (no power fault; add a heatsink/fan case, keep the Pi shaded and ventilated)"
+  fi
+}
+
+usb_kernel_log() { # this boot's kernel messages; empty when this user cannot read them
+  local out=""
+  if [[ -n $USB_KERNEL_LOG ]]; then
+    cat -- "$USB_KERNEL_LOG" 2>/dev/null || true
+    return 0
+  fi
+  # journalctl -k needs the systemd-journal/wheel/adm group; without it, -q leaves stdout empty.
+  out=$(timeout 10 journalctl -k -b 0 -o cat --no-pager -q 2>/dev/null || true)
+  if [[ -z $out ]]; then
+    out=$(timeout 5 dmesg 2>/dev/null || true)          # kernel.dmesg_restrict=1 also gives nothing
+  fi
+  printf '%s' "$out"
+}
+
+# H12 (2026-11-15): "xhci_hcd 0000:01:00.0: ... HC died; cleaning up" took every USB device off the
+# bus at once (SSD, both cameras, the E4); lsusb then lists only the two root hubs, and only a reboot
+# cures it. A healthy Pi 4 always shows at least the VL805's own USB 2 hub (1-1), so "root hubs and
+# nothing else" is never normal [INFERENCE: standard Pi 4 enumeration, not checked on this Pi].
+# FAIL only when that state is confirmed by this boot's kernel log ("HC died"): the USB controller is
+# not optional hardware, and in that state e4/guide_cam/main_cam FAIL anyway; without the kernel log
+# (not readable by this user) the same state is a WARN that says what to do.
+check_usb() {
+  local entries=() entry name hubs=0 devs=0 klog readable=0 died=0 enum=0
+  if [[ ! -d $USB_SYSFS ]]; then
+    emit WARN usb "cannot read $USB_SYSFS: USB state unknown"
+    return
+  fi
+  shopt -s nullglob
+  entries=("$USB_SYSFS"/*)
+  shopt -u nullglob
+  # ${a[@]+...}: an empty listing must not trip set -u (bash 3.2 in the Mac tests)
+  for entry in ${entries[@]+"${entries[@]}"}; do
+    name=${entry##*/}
+    if [[ $name == usb* ]]; then
+      hubs=$(( hubs + 1 ))
+    elif [[ $name =~ ^[0-9]+-[0-9]+(\.[0-9]+)*$ ]]; then
+      devs=$(( devs + 1 ))
+    fi
+  done
+  klog=$(usb_kernel_log)
+  if [[ -n $klog ]]; then
+    readable=1
+    died=$(grep -c 'HC died' <<<"$klog" || true)
+    enum=$(grep -cE 'device not accepting address|error -71' <<<"$klog" || true)
+    [[ $died =~ ^[0-9]+$ ]] || died=0
+    [[ $enum =~ ^[0-9]+$ ]] || enum=0
+  fi
+  if (( hubs > 0 && devs == 0 )); then
+    if (( died > 0 )); then
+      emit FAIL usb "the USB controller died this boot (kernel: HC died): nothing is left on USB besides the $hubs root hubs, so the cameras, the E4 and the SSD are gone; reboot the Pi and give the USB hub its own power"
+    elif (( readable == 1 )); then
+      emit WARN usb "no USB device besides the $hubs root hubs (no HC died in this boot's kernel log): if anything is plugged in, the Pi's USB controller has stopped; reboot the Pi and give the USB hub its own power"
+    else
+      emit WARN usb "no USB device besides the $hubs root hubs (kernel log not readable): if anything is plugged in, the Pi's USB controller has stopped; reboot the Pi and give the USB hub its own power"
+    fi
+    return
+  fi
+  if (( hubs == 0 )); then
+    emit WARN usb "no USB root hub under $USB_SYSFS: USB state unknown"
+    return
+  fi
+  if (( died > 0 )); then
+    emit WARN usb "$devs USB devices, but the kernel logged HC died earlier this boot: reboot the Pi before imaging"
+  elif (( enum > 0 )); then
+    emit WARN usb "$devs USB devices; $enum USB errors this boot (error -71 / device not accepting address): power the USB hub, or put the camera and the SSD on separate Pi USB 3 ports"
+  elif (( readable == 1 )); then
+    emit PASS usb "$devs USB devices on $hubs root hubs, no USB errors in this boot's kernel log"
+  else
+    emit PASS usb "$devs USB devices on $hubs root hubs (kernel log not readable)"
+  fi
+}
+
+check_e4() {
+  local ttys
+  if [[ -e /dev/onstep ]]; then
+    emit PASS e4 "/dev/onstep present"
+    return
+  fi
+  shopt -s nullglob
+  ttys=(/dev/ttyUSB*)
+  shopt -u nullglob
+  if (( ${#ttys[@]} > 0 )); then
+    emit WARN e4 "${ttys[*]} present but no /dev/onstep: update 99-astrodragonpi.rules IDs from lsusb"
+    return
+  fi
+  emit FAIL e4 "no /dev/onstep and no /dev/ttyUSB* device: is the E4 connected?"
+}
+
+check_guide_cam() {
+  if grep -q "$ZWO_USB_MATCH" <<<"$LSUSB"; then
+    emit PASS guide_cam "USB device matching '$ZWO_USB_MATCH' (ASI120MM)"
+  else
+    emit FAIL guide_cam "no USB device matching '$ZWO_USB_MATCH': is the ASI120MM plugged in?"
+  fi
+}
+
+check_main_cam() {
+  if grep -qiE "$SVBONY_USB_MATCH" <<<"$LSUSB"; then
+    emit PASS main_cam "USB device matching '$SVBONY_USB_MATCH' (SV705C)"
+  else
+    emit FAIL main_cam "no USB device matching '$SVBONY_USB_MATCH'; if it is plugged in, set SVBONY_USB_MATCH to its vid:pid from lsusb"
+  fi
+}
+
+check_main_cam_link() {
+  local d v p m pr str speed s_int dirs
+  shopt -s nullglob
+  dirs=("$USB_SYSFS"/*/)
+  shopt -u nullglob
+  for d in ${dirs[@]+"${dirs[@]}"}; do   # an empty listing must not trip set -u (see check_usb)
+    v=$(cat "$d/idVendor" 2>/dev/null || true)
+    [[ -n $v ]] || continue
+    p=$(cat "$d/idProduct" 2>/dev/null || true)
+    m=$(cat "$d/manufacturer" 2>/dev/null || true)
+    pr=$(cat "$d/product" 2>/dev/null || true)
+    str="$m $pr $v:$p"
+    if grep -qiE "$SVBONY_USB_MATCH" <<<"$str"; then
+      speed=$(cat "$d/speed" 2>/dev/null || true)
+      s_int=${speed%%.*}
+      if [[ $s_int =~ ^[0-9]+$ ]]; then
+        if (( s_int >= 5000 )); then
+          emit PASS main_cam_link "USB ${s_int} Mb/s link ($v:$p)"
+        elif (( s_int == 480 )); then
+          emit WARN main_cam_link "SV705C on a USB 2 link at 480 Mb/s: use a blue port and a USB 3 cable ($v:$p)"
+        else
+          emit WARN main_cam_link "unexpected link speed '${speed}' Mb/s ($v:$p)"
+        fi
+      else
+        emit WARN main_cam_link "no link speed reported for $v:$p"
+      fi
+      return
+    fi
+  done
+  emit WARN main_cam_link "no USB device matching '$SVBONY_USB_MATCH' under $USB_SYSFS"
+}
+
+# Files waiting in the SD-card buffer, excluding the .offloaded manifests (sets BUFFER_FILES/BUFFER_GB).
+buffer_counts() {
+  local cnt bytes
+  BUFFER_FILES=0
+  BUFFER_GB=0
+  [[ -d $BUFFER ]] || return 0
+  cnt=$(find "$BUFFER" -type f -not -path "$BUFFER/.offloaded/*" -not -name '._*' 2>/dev/null | wc -l || true)
+  cnt=${cnt//[[:space:]]/}
+  if [[ $cnt =~ ^[0-9]+$ ]]; then BUFFER_FILES=$cnt; fi
+  bytes=$(du -sb "$BUFFER" 2>/dev/null | cut -f1 || true)
+  bytes=${bytes//[[:space:]]/}
+  if [[ $bytes =~ ^[0-9]+$ ]]; then
+    BUFFER_GB=$(awk -v b="$bytes" 'BEGIN { printf "%.1f", b / 1073741824 }')
+  fi
+}
+
+# Free GB on the filesystem that holds the buffer (the buffer lives on the root filesystem).
+buffer_free_gb() {
+  local probe=$BUFFER
+  while [[ ! -d $probe && $probe != / ]]; do
+    probe=$(dirname -- "$probe")
+  done
+  df -BG --output=avail "$probe" 2>/dev/null | sed -n '2s/[^0-9]//gp' || true
+}
+
+check_ssd() {
+  local fst n h_min h_sec space bwait=""
+  # Triggers the automount.
+  ls "$SSD_MOUNT/Astrophotography" >/dev/null 2>&1 || true
+  fst=$(findmnt --mountpoint "$SSD_MOUNT" -n -o FSTYPE 2>/dev/null || true)
+  if ! grep -Eq '^[[:space:]]*exfat[[:space:]]*$' <<<"$fst"; then
+    # autofs alone (or nothing at all) means the SSD is not attached: captures go to the SD-card buffer.
+    if grep -Eq '^[[:space:]]*autofs[[:space:]]*$' <<<"$fst" || [[ -z ${fst//[[:space:]]/} ]]; then
+      buffer_counts
+      n=$(buffer_free_gb)
+      if [[ -n $n && $n =~ ^[0-9]+$ ]]; then
+        h_min=$(awk -v gb="$n" -v mb="$SUB_MB" 'BEGIN { printf "%.0f", gb * 1024 / (mb * 60) }')
+        h_sec=$(awk -v gb="$n" -v mb="$SUB_MB" 'BEGIN { printf "%.1f", gb * 1024 / (mb * 3600) }')
+        space="${n} GB free ≈ ${h_min} h of SV705C 1 s subs at 1 sub/min, ${h_sec} h at 1 sub/s"
+      else
+        space="free space on the card could not be read"
+      fi
+      if (( BUFFER_FILES > 0 )); then
+        space="$space; ${BUFFER_FILES} files / ${BUFFER_GB} GB captured so far"
+      fi
+      emit WARN ssd "SSD not attached: captures go to the SD-card buffer $BUFFER (${space}); Ekos/AstroDMx capture dirs must be set to the buffer path, no long-term storage, toolkit sync needs mac/dragon-sync.sh"
+      return
+    fi
+    emit FAIL ssd "$SSD_MOUNT is not an exfat mount (findmnt: ${fst:-nothing})"
+    return
+  fi
+  if ! touch "$SSD_MOUNT/Astrophotography/.astrodragonpi-write-test" 2>/dev/null; then
+    emit FAIL ssd "mounted but not writable (uid/gid options or dirty exfat filesystem?)"
+    return
+  fi
+  rm -f "$SSD_MOUNT/Astrophotography/.astrodragonpi-write-test" || true
+  n=$(df -BG --output=avail "$SSD_MOUNT" 2>/dev/null | sed -n '2s/[^0-9]//gp' || true)
+  buffer_counts
+  if (( BUFFER_FILES > 0 )); then
+    bwait="; ${BUFFER_FILES} files / ${BUFFER_GB} GB in the SD buffer: run dragon-offload"
+  fi
+  if [[ -z $n ]]; then
+    emit WARN ssd "mounted and writable, but free space could not be read${bwait}"
+    return
+  fi
+  if (( n < MIN_FREE_GB )); then
+    emit WARN ssd "only ${n} GB free (want at least ${MIN_FREE_GB} GB)${bwait}"
+  elif (( BUFFER_FILES > 0 )); then
+    emit WARN ssd "exfat, ${n} GB free${bwait}"
+  else
+    emit PASS ssd "exfat, ${n} GB free"
+  fi
+}
+
+check_swap() {
+  local sw
+  sw=$(swapon --show 2>/dev/null || true)
+  if [[ -n $sw ]]; then
+    emit PASS swap "swap active"
+  else
+    emit WARN swap "no swap active: watch free -h during long sessions"
+  fi
+}
+
+check_rootfs() { # WARN at most: a nearly full card still boots, it just runs out of room
+  local n
+  n=$(df -BG --output=avail / 2>/dev/null | sed -n '2s/[^0-9]//gp' || true)
+  if [[ -z $n ]]; then
+    emit WARN rootfs "free space on / could not be read"
+    return
+  fi
+  if (( n >= MIN_ROOT_GB )); then
+    emit PASS rootfs "${n} GB free on /"
+  else
+    emit WARN rootfs "free space: sudo paccache -rk1, clear ~/.cache, or move to a 64 GB card (only ${n} GB free on /)"
+  fi
+}
+
+check_platesolve() { # WARN at most: imaging does not depend on it
+  local help first missing cnt d80 iers iers_version iers_state iers_until iers_age iers_note=""
+  missing=""
+  help=$(/usr/local/bin/astap_cli -h 2>&1 || true)
+  first=${help%%$'\n'*}
+  if [[ $first != *"ASTAP astrometric solver"* ]]; then
+    missing="astap_cli help output does not look like ASTAP (first line: ${first:-empty})"
+  fi
+  shopt -s nullglob
+  d80=(/usr/local/opt/astap/d80_*.1476)
+  shopt -u nullglob
+  cnt=${#d80[@]}
+  if (( cnt != 1476 )); then
+    if [[ -n $missing ]]; then missing="$missing; "; fi
+    missing="${missing}D80 database has $cnt/1476 d80_*.1476 files"
+  fi
+  # The probe both proves the pinned env imports offline and reports the cached IERS table (offline
+  # UT1): "<version> stale-ok <last measured> <age d>" with the current toolkit (auto_max_age None),
+  # or the older "<version> until|expired <date>" 30-day deadline.
+  iers=$("$UV" run --offline --no-project --python 3.14 --managed-python --with numpy==2.5.3 --with astropy==8.0.1 \
+    python "$IERS_PROBE" 2>/dev/null || true)
+  iers=${iers##*$'\n'}
+  read -r iers_version iers_state iers_until iers_age <<<"$iers"
+  if [[ ! $iers_until =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+    if [[ -n $missing ]]; then missing="$missing; "; fi
+    missing="${missing}uv offline cache cannot import numpy+astropy"
+  elif [[ $iers_state == stale-ok ]]; then
+    # auto_max_age = None: predictions past the last measured day are accepted, so there is no hard
+    # deadline. Never FAIL; nag only once the table is old enough to be worth refreshing at home.
+    if [[ $iers_age =~ ^[0-9]+$ ]] && (( iers_age > IERS_STALE_WARN_DAYS )); then
+      if [[ -n $missing ]]; then missing="$missing; "; fi
+      missing="${missing}IERS predictions are $iers_age days old: run dragon-refresh at home (accuracy impact negligible)"
+    elif [[ $iers_age =~ ^[0-9]+$ ]]; then
+      iers_note=", IERS predictions ${iers_age} days old (stale-ok: offline solving continues)"
+    else
+      iers_note=", IERS predictions in use (stale-ok: offline solving continues)"
+    fi
+  elif [[ $iers_state == expired ]]; then
+    if [[ -n $missing ]]; then missing="$missing; "; fi
+    missing="${missing}IERS table $iers_version expired $iers_until (offline solving fails): run dragon-refresh at home with internet"
+  elif [[ $iers_until < $(date -d "+${IERS_WARN_DAYS} days" +%F) ]]; then
+    if [[ -n $missing ]]; then missing="$missing; "; fi
+    missing="${missing}IERS table $iers_version stops working offline on $iers_until: run dragon-refresh at home with internet"
+  else
+    iers_note=", IERS table good until $iers_until"
+  fi
+  if [[ -n $missing ]]; then
+    emit WARN platesolve "$missing"
+  else
+    emit PASS platesolve "astap_cli, the 1476-file D80 database and the uv offline cache are ready${iers_note}"
+  fi
+}
+
+check_toolkit() { # WARN/PASS only: the toolkit is optional for imaging
+  local toolkit_root="$HOME/astrodragonpi-toolkit"
+  local current="$toolkit_root/current"
+  if [[ ! -L "$current" ]]; then
+    emit WARN toolkit "no Pi toolkit: run mac/dragon-sync.sh on the Mac"
+    return
+  fi
+  local stamp
+  stamp=$(basename "$(readlink "$current")")
+  if [[ ! -d "$toolkit_root/incoming/analysis" ]]; then
+    emit PASS toolkit "$stamp"
+    return
+  fi
+  # incoming/ holds the Mac's last push; a difference means that push did not install (self-test failed).
+  local out rc
+  rc=0
+  out=$(timeout 30 dragon-sync --check 2>&1) || rc=$?
+  case $rc in
+    0) emit PASS toolkit "$stamp, matches the last push from the Mac" ;;
+    10) emit WARN toolkit "the last push from the Mac is not installed (${out#differs: }): rerun mac/dragon-sync.sh and read its self-test" ;;
+    11) emit WARN toolkit "no Pi toolkit: run mac/dragon-sync.sh on the Mac" ;;
+    *) emit WARN toolkit "dragon-sync --check failed (rc=$rc): ${out}" ;;
+  esac
+}
+
+check_travel() { # alpha: PASS/WARN only, and only once a calibration file exists
+  local out rc json fields status pos pct rem off
+  [[ -f $TRAVEL_CAL ]] || return 0
+  rc=0
+  out=$(timeout "$TRAVEL_TIMEOUT_S" dragon-travel where --json 2>&1) || rc=$?
+  json=$(tail -n1 <<<"$out")
+  # One jq call for the whole reading; the millimetres are rounded to 0.1 mm for the report.
+  fields=$(jq -r '[(.status // ""), ((.position_mm // 0) * 10 | round / 10),
+                    ((.percent // 0) * 10 | round / 10), ((.remaining_mm // 0) * 10 | round / 10),
+                    (.off_axis_mm // 0)] | @tsv' <<<"$json" 2>/dev/null || true)
+  IFS=$'\t' read -r status pos pct rem off <<<"$fields"
+  if [[ -z $status ]]; then
+    emit WARN travel "dragon-travel where --json exited $rc: ${json:-no output}"
+    return
+  fi
+  case $status in
+    ok) ;;
+    *) emit WARN travel "${status//_/ } at ${pos} mm (${pct} %), ${rem} mm left"; return ;;
+  esac
+  if awk -v o="$off" 'BEGIN { exit !(o > 3) }'; then
+    emit WARN travel "at ${pos} mm (${pct} %), ${rem} mm left, but off-axis ${off} mm > 3: camera or a marker moved: recalibrate"
+    return
+  fi
+  emit PASS travel "at ${pos} mm (${pct} %), ${rem} mm left"
+}
+
+check_rtc() { # phase 2 only; WARN at most
+  if [[ -e $RTC_DEV && -e $STATE_DIR/rtc_written ]]; then
+    emit PASS rtc "$RTC_DEV present and set"
+  elif [[ -e $RTC_DEV ]]; then
+    emit WARN rtc "RTC never set: at home run sudo hwclock --systohc && sudo touch /var/lib/astrodragonpi/rtc_written"
+  else
+    emit WARN rtc "DS3231 not detected (sudo i2cdetect -y 1 should show UU at 0x68)"
+  fi
+}
+
+check_gps() { # phase 2 only; WARN at most
+  local tpv m3 m2
+  if [[ ! -e /dev/gps0 ]]; then
+    emit WARN gps "GPS dongle not detected"
+    return
+  fi
+  if ! systemctl is-active --quiet gpsd; then
+    emit WARN gps "gpsd is not active"
+    return
+  fi
+  tpv=$(timeout 5 gpspipe -w -n 15 2>/dev/null | jq -r 'select(.class=="TPV") | "\(.mode) \(.lat) \(.lon)"' 2>/dev/null || true)
+  m3=$(grep -m1 -E '^3 ' <<<"$tpv" || true)
+  m2=$(grep -m1 -E '^2 ' <<<"$tpv" || true)
+  if [[ -n $m3 ]]; then
+    emit PASS gps "3D fix ${m3#3 }"
+  elif [[ -n $m2 ]]; then
+    emit PASS gps "2D fix"
+  else
+    emit WARN gps "no fix yet: needs open sky; cold start can take 5-15 min"
+  fi
+}
+
+# One lsusb call for all USB checks (never 'lsusb | grep -q', which breaks under pipefail).
+LSUSB=$(lsusb 2>/dev/null || true)
+
+for check_name in $CHECK_LIST; do
+  want "$check_name" || continue
+  case $check_name in
+    rtc|gps)
+      # Phase 2 only (provision --clock-gps); --only names them to ask on a phase-1 Pi anyway.
+      if [[ ! -e $STATE_DIR/clock_gps_enabled && $ONLY_LIST != *",$check_name,"* ]]; then
+        continue
+      fi
+      ;;
+  esac
+  "check_$check_name"
+done
+
+preflight_rc=0
+if (( FAILS > 0 )); then
+  preflight_rc=1
+fi
+if (( JSON == 1 )); then
+  print_json "$preflight_rc"
+fi
+exit "$preflight_rc"
